@@ -235,7 +235,7 @@ def auth_status():
 
 
 PAGE_SIZE = 25
-PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid reviewDecision mergeStateStatus author{login} "
+PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid author{login} "
        "commits(last:1){nodes{commit{oid messageHeadline committedDate author{name}}}} "
        "files(first:100){totalCount nodes{path additions deletions}}}")
 ISSUE_RELATED = ("related:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT],first:20){nodes{__typename "
@@ -998,6 +998,27 @@ def enforce_feedback(report, fb, job):
         log(job, "step", "Verdict lowered from merge to needs_human: changes requested by a reviewer are still open")
 
 
+def pr_states(repo, numbers):
+    """Review decision and merge state of PRs. GitHub computes both on demand, so they are far too slow for the
+    bulk list query: ask for them separately, in small batches."""
+    nums = sorted({int(n) for n in numbers})[:60]
+    owner, name = repo.split("/")
+    out = {}
+    for i in range(0, len(nums), 12):
+        chunk = nums[i:i + 12]
+        fields = " ".join(f"p{n}: pullRequest(number:{n}){{reviewDecision mergeStateStatus}}" for n in chunk)
+        q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + fields + "}}"
+        try:
+            d = json.loads(run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"r={name}"],
+                               timeout=60).stdout)["data"]["repository"]
+        except Exception:  # noqa: BLE001
+            continue
+        for n in chunk:
+            if d.get(f"p{n}"):
+                out[n] = {"decision": d[f"p{n}"]["reviewDecision"], "merge_state": d[f"p{n}"]["mergeStateStatus"]}
+    return out
+
+
 def pr_branch_info(repo, number):
     d = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json",
                         "mergeStateStatus,mergeable,maintainerCanModify,isCrossRepository,baseRefName,headRefOid,state"], timeout=60).stdout)
@@ -1599,6 +1620,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/events":
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 self.send_json(events_list(int(q.get("after", 0)), min(int(q.get("limit", 50)), 200)))
+            elif path == "/api/pr-states":
+                repo, kind, q = self.params()
+                self.send_json(pr_states(repo, [x for x in q.get("numbers", "").split(",") if x.isdigit()]))
             elif path == "/api/pr-branch":
                 repo, kind, q = self.params()
                 self.send_json(pr_branch_info(repo, int(q["number"])))

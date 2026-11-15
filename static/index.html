@@ -457,7 +457,7 @@ async function load(reset){
   try{
     const r=await api("/api/list?"+query());if(seq!==S.seq)return;
     Object.assign(S,{items:r.items,total:r.total,hasNext:r.hasNext,endCursor:r.endCursor});
-    S.loading=false;renderList();
+    S.loading=false;renderList();loadPrStates();
     if(innerWidth>820&&S.items.length)select(0);else renderDetail();
   }catch(e){if(seq!==S.seq)return;S.loading=false;S.items=[];
     $("#items").innerHTML=`<div class="error"><b>Could not load issues.</b><br>${esc(e.message)}<br>If GitHub had a hiccup, <button class="btn sm" id="retry">Try again</button> Otherwise check the repository name and your GitHub login.</div>`;$("#retry").onclick=()=>load(false);syncPager()}
@@ -1095,6 +1095,14 @@ document.addEventListener("click",()=>$("#npanel").classList.remove("on"));
 
 /* ----- update a PR's branch with its base branch ----- */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function loadPrStates(){   // review decision and "behind main" badges arrive after the list, so they can never break it
+  const nums=[...new Set(S.items.flatMap(i=>i.related.filter(p=>p.state==="OPEN").map(p=>p.number)))];
+  if(!nums.length)return;
+  const seq=S.seq,d=await api(`/api/pr-states?repo=${encodeURIComponent(repo())}&numbers=${nums.join(",")}`).catch(()=>null);
+  if(!d||seq!==S.seq)return;
+  S.items.forEach(i=>i.related.forEach(p=>{const x=d[p.number];if(x){p.decision=x.decision;p.merge_state=x.merge_state}}));
+  if(S.sel>=0)renderDetail();
+}
 async function loadBranch(n){
   S.branch[n]=await api(`/api/pr-branch?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
   if(S.prView===n)renderDetail();return S.branch[n];
