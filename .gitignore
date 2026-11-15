@@ -1,0 +1,7 @@
+# Rebuildable or local-only state: never commit these
+work/
+data/
+server.log
+__pycache__/
+*.pyc
+.DS_Store

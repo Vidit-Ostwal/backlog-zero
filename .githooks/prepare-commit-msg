@@ -1,0 +1,6 @@
+#!/bin/sh
+# Adds a "Code-changes: +X -Y in N files" trailer to every commit message (docs and tests folders not counted).
+case "$2" in merge|squash) exit 0 ;; esac
+grep -q '^Code-changes:' "$1" && exit 0
+stats=$("$(git rev-parse --show-toplevel)/scripts/changes.sh" --cached 2>/dev/null) || exit 0
+git interpret-trailers --in-place --trailer "Code-changes: $stats" "$1"
