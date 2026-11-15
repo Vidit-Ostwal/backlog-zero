@@ -2,7 +2,7 @@
 S.impact=null;S.iDays=0;S.iTab="overview";
 async function loadImpactSummary(){
   try{const d=await api("/api/stats?days=0&outcomes=0"),a=d.analyzed,n=a.issues+a.prs;
-    $("#imTot").textContent=n;$("#imSub").textContent=n?`${a.issues} issue${a.issues===1?"":"s"}, ${a.prs} PR${a.prs===1?"":"s"}${d.actions.closed.total?`, ${d.actions.closed.total} closed here`:""}`:"Nothing analyzed yet"}catch{}
+    $("#imTot").textContent=n||"";$("#impact").title=n?`${a.issues} issue${a.issues===1?"":"s"}, ${a.prs} PR${a.prs===1?"":"s"}${d.actions.closed.total?`, ${d.actions.closed.total} closed here`:""}`:"Nothing analyzed yet"}catch{}
 }
 async function openImpact(days){
   if(days!=null)S.iDays=days;

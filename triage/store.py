@@ -55,6 +55,7 @@ def history_list(key):
             rid = review_id(m, seen[pair])
         rows.append({"ts": f.stem, "analyzed_at": m.get("analyzed_at"), "verdict": (j.get("report") or {}).get("verdict"),
                      "cost": m.get("cost_usd"), "mode": m.get("mode"), "has_session": bool(m.get("session_id")),
+                     "session_id": m.get("session_id"), "parent_issue": m.get("parent_issue"),
                      "review_id": rid, "review_no": total if rid or m.get("mode") != "refresh" else None})
     return rows[::-1]
 

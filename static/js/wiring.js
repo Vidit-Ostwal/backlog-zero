@@ -1,12 +1,11 @@
 /* Event handlers that connect the page: search, sort, paging, keyboard, theme, delegated clicks. */
 /* ----- wiring ----- */
-$("#repo").onchange=()=>{S.reports={};loadActions();loadSync();load(true)};
+$("#repo").onchange=()=>{$("#repo").title=$("#repo").value;S.reports={};loadActions();loadSync();load(true)};
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
 $("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner").onclick=()=>{if(S.mode!=="planner"||S.planTag)showPlanner("")};
-$("#plSide").addEventListener("click",e=>{const b=e.target.closest("[data-pltag]");if(b){$(".app").classList.remove("drawer");showPlanner(b.dataset.pltag)}});
 $("#next").onclick=()=>go(1);$("#prev").onclick=()=>go(-1);
-$("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
+$("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const pt=e.target.closest("[data-pltag]");if(pt){showPlanner(pt.dataset.pltag);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
 $("#items").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.classList.contains("item"))select(+e.target.dataset.x)});
 $("#help").onclick=()=>$("#hbox").classList.add("on");$("#hbox").onclick=()=>$("#hbox").classList.remove("on");
 document.addEventListener("keydown",e=>{
@@ -27,9 +26,10 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict],[data-dismiss],[data-rules],[data-rulesopen],[data-rulesrm]");if(!t)return;
+  const t=e.target.closest("[data-tl],[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict],[data-dismiss],[data-rules],[data-rulesopen],[data-rulesrm]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
-  if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
+  if(d.tl){S.tab="analysis";S.prView=null;renderDetail();$("#detail").scrollTo(0,0)}
+  else if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
   else if(d.sugg){const [k,n]=sp(d.sugg);sendChat(k,n,d.text)}
   else if(d.chatUpdate){const [k,n]=sp(d.chatUpdate);refreshReport(k,n)}
@@ -54,3 +54,7 @@ $("#detail").addEventListener("keydown",e=>{const t=e.target;
   if(t.matches("textarea[id^=ci-]")&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();const m=t.id.slice(3).match(/^(issue|pr)(\d+)$/);sendChat(m[1],+m[2],t.value)}});
 
 $("#rmod").onclick=e=>{if(e.target.id==="rmod")$("#rmod").classList.remove("on")};
+
+$("#rsic").innerHTML=ic("repo");$("#rlic").innerHTML=ic("list");$("#rulesBtn").onclick=()=>openRules();
+$("#resetup").onclick=async()=>{const n=await OB.reopen();if(!n)return;if(n!==repo()){$("#repo").value=n;S.reports={};loadActions();loadSync()}await load(true);OB.close()};
+document.addEventListener("click",e=>{$$("details.more[open]").forEach(m=>{if(!m.contains(e.target)||e.target.closest(".menu button"))m.open=false})});

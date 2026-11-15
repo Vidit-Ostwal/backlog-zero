@@ -12,12 +12,13 @@ function drawSessions(){
   const row=x=>{const left=x.expires_in==null?null:Math.max(0,x.expires_in-dt);
     return `<div class="lvrow"><button class="qi lvopen" data-lvopen="${esc(x.repo)}:${x.kind}:${x.number}" title="Open ${esc(x.name)}">
       ${x.state==="working"?'<span class="spin"></span>':'<span class="dot ok"></span>'}<span class="lvn">${esc(x.name)}</span><span class="sp"></span>
-      <span class="lvt">${x.state==="working"?"working":`closes in ${mmss(left)}`}</span></button>
+      <span class="lvt" title="${x.state==="working"?"Working":"Closes in "+mmss(left)+", the conversation is kept"}">${x.state==="working"?"":mmss(left)}</span></button>
       <button class="xs" data-lvclose="${esc(x.sid)}" aria-label="Close ${esc(x.name)}" title="Close now. You can pick the conversation up again later.">${ic("x",12)}</button></div>`};
-  const rec=x=>`<div class="lvrow"><button class="qi lvopen" data-lvopen="${esc(x.repo)}:${x.kind}:${x.number}" title="Open the chat. Your next message resumes the conversation."><span class="dot"></span><span class="lvn">${esc(x.name)}</span><span class="sp"></span><span class="lvt">resume</span></button></div>`;
-  el.innerHTML=(d.open.length?d.open.map(row).join(""):`<div class="qempty">No open sessions</div>`)
-    +(d.recent.length?`<div class="lvsub">Resume later</div>${d.recent.map(rec).join("")}`:"")
-    +`<div class="lvfoot">A chat stays open for ${mmss(d.idle_sec)} after its last reply, then closes by itself.</div>`;
+  const rec=x=>`<div class="lvrow"><button class="qi lvopen" data-lvopen="${esc(x.repo)}:${x.kind}:${x.number}" title="Open the chat. Your next message resumes the conversation."><span class="dot"></span><span class="lvn">${esc(x.name)}</span><span class="sp"></span></button></div>`;
+  el.hidden=$("#lvHead").hidden=!(d.open.length||d.recent.length);
+  $("#lvHead").title=`A chat stays open for ${mmss(d.idle_sec)} after its last reply, then closes by itself. The conversation is kept.`;
+  el.innerHTML=d.open.map(row).join("")
+    +(d.recent.length?`<div class="lvsub">${d.open.length?"Resume later":"Recent chats, resume"}</div>${d.recent.map(rec).join("")}`:"");
 }
 async function openSession(repoName,kind,n){
   if(repoName&&repoName!==repo()){$("#repo").value=repoName;S.mode="issues";await load(true)}

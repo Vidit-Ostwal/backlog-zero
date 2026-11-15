@@ -47,13 +47,13 @@ function renderDetail(){
   let h=`<div class="dwrap"><div class="dhead"><div class="dtop">
     <button class="btn sm back" id="back">Back to list</button>
     <h2>${esc(it.title)}</h2>
-    <div class="meta"><span>#${it.number}${it.state==="CLOSED"?' <span class="bdg mute">Closed</span>':""}</span><span>Opened by ${esc(it.author)}</span><span>${ic("clock",14)}Updated ${ago(it.updatedAt)} ago</span><span>${ic("comment",14)}${it.comments} comments</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
+    <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${it.number} on GitHub</a></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
-    <div class="bar"><button class="btn primary" id="go" ${b?"disabled":""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${R?`<button class="btn" id="cp">${ic("copy",14)}Copy as markdown</button>`:""}${planOf()[it.number]?"":`${abtn(`issue:${it.number}:aside`,"Set aside",'id="plan"',"","Hide it from your list and keep it in Planned for later. Nothing changes on GitHub.")}`}${R&&r.meta?.session_id?`<button class="btn" id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Continue this chat</button>`:""}</div>
+    <div class="bar"><button class="btn${R?"":" primary"}" id="go" ${b?"disabled":""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${planOf()[it.number]?"":`${abtn(`issue:${it.number}:aside`,"Set aside",'id="plan"',"","Hide it from your list and keep it in Planned for later. Nothing changes on GitHub.")}`}${R?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button id="cp">${ic("copy",14)}Copy as markdown</button>${r.meta?.session_id?`<button id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:""}</div>
     ${planOf()[it.number]?`<div class="oldban soft"><span><b>${esc(PLAN_TAG[planOf()[it.number].tag])}.</b> Set aside on ${esc(planOf()[it.number].ts)}${planOf()[it.number].note?`: ${esc(planOf()[it.number].note)}`:"."}</span><button class="btn sm" id="plan">Move back to issues</button></div>`:""}
     ${ts?`<div class="oldban">Viewing the analysis from ${esc(r.meta?.analyzed_at||"an earlier run")}. <button class="btn sm" id="latest">Back to latest</button></div>`:""}
     ${j?.status==="error"?`<div class="err">${esc(j.error)}</div>`:""}
-    ${stepper(it,R)}</div>
+    </div>
     ${showLive?'<div id="live"></div>':""}
     <div class="tabs" role="tablist"><button class="tab" role="tab" data-t="analysis" aria-selected="${S.tab==="analysis"}">Analysis</button>
     <button class="tab" role="tab" data-t="chat" aria-selected="${S.tab==="chat"}">Chat${chatBusy("issue",it.number)?'<span class="spin" style="margin-left:6px"></span>':(()=>{const c=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;return c?`<span class="ct">${c}</span>`:""})()}</button>
@@ -81,11 +81,10 @@ function renderDetail(){
   if(showLive)drawLive(kk);
   it.related.forEach(p=>{const k2=jk("pr",p.number);if(S.live[k2]&&(busy("pr",p.number)||S.jobs[k2]?.status==="error"))drawLive(k2)});
 }
+// One quiet line. Tokens and the session id are in the Usage list.
 function costHTML(m){
-  const t=m.tokens||{},tin=(t.input||0)+(t.cache_creation||0)+(t.cache_read||0);
-  const sess=m.mode==="resume"?`Continued the issue's session${m.parent_issue?` (#${m.parent_issue})`:""}`:"New session";
-  return `<div class="cost"><div><b>${money(m.cost_usd)}</b><small>Cost of this run</small></div><div><b>${tk(tin)}</b><small>Tokens in, ${tk(t.cache_read||0)} from cache</small></div><div><b>${tk(t.output)}</b><small>Tokens out</small></div><div><b>${fm(m.duration_s||0)}</b><small>${m.turns||0} turns</small></div></div>
-  <div class="foot">${esc(m.analyzed_at||"")}. ${sess}${m.session_id?`, session ${esc(m.session_id.slice(0,8))}`:""}.</div>`}
+  const bits=[(m.analyzed_at||"").slice(0,16),m.duration_s?fm(m.duration_s):"",m.cost_usd!=null?money(m.cost_usd):"",m.mode==="resume"?"continued the issue's session":""].filter(Boolean);
+  return `<div class="foot">Analyzed ${esc(bits.join(" \u00b7 "))}</div>`}
 function histHTML(it,r){
   const hs=S.hist["issue"+it.number]||[];if(hs.length<2)return "";const cur=S.viewTs[it.number];
   return det("hist",`Past analyses (${hs.length})`,hs.map((x,i)=>`<div class="hrow"><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${x.mode==="resume"?"Continued session":"New session"}, ${money(x.cost)}</span><span class="sp"></span>${(cur?cur===x.ts:i===0)?'<span class="mut">Showing</span>':`<button class="btn sm" data-view="${x.ts}">View</button>`}</div>`).join(""),false)}
@@ -93,30 +92,30 @@ const det=(k,title,body,def)=>`<details class="panel" data-k="${k}" ${(S.open[k]
 function analysisHTML(it,R,r,b){
   if(!R)return `<div class="panel"><div class="ph"><b>${b?"Claude is working on this issue":"Not analyzed yet"}</b>${b?"Follow along in the live panel above.":"Run an analysis to reproduce the bug, find the root cause, and check whether the related PRs really fix it."}</div></div>`;
   if(!R.tldr)return legacyHTML(it,R,r);
-  const m=r.meta,rp=R.related_prs||[],ft=R.failing_test||{},lg=r.log||[];
-  const badges=[TYPE[R.type]&&bdg(TYPE[R.type],"mute"),R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?bdg(REL[R.relevance.verdict],"bad"):"",SEV[R.severity]&&bdg(SEV[R.severity][0]+" severity",SEV[R.severity][1]),
+  const m=r.meta,rp=R.related_prs||[],ft=R.failing_test||{};
+  // Only what the verdict and the list row do not already say: priority, how far the reproduction got, and warnings.
+  const badges=[R.type!=="bug"&&TYPE[R.type]&&bdg(TYPE[R.type],"mute"),R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?bdg(REL[R.relevance.verdict],"bad"):"",
     ({yes:bdg("Reproduced","ok"),no:bdg("Not reproduced","bad"),unable:bdg("Could not reproduce","warn")})[R.reproduced],
-    SIZE[R.fix_size]&&bdg(...SIZE[R.fix_size]),PRI[R.priority]&&bdg(PRI[R.priority][0]+" priority",PRI[R.priority][1]),
+    PRI[R.priority]&&bdg(PRI[R.priority][0]+" priority",PRI[R.priority][1]),
     R.good_first_issue&&bdg("Good first issue","human"),
-    (()=>{const b=bestGate(it.related);return b?(b.gate.passes?bdg(`PR #${b.number} changes ${pm(b.gate)}, under the ${b.gate.limit}-line gate`,"ok"):bdg(`Smallest open PR changes ${pm(b.gate)}, over the ${b.gate.limit}-line gate`,"bad")):""})(),
+    (()=>{const b=bestGate(it.related);return b&&!b.gate.passes?bdg(`Smallest open PR changes ${pm(b.gate)}, over the ${b.gate.limit}-line gate`,"bad"):""})(),
     R.gate_downgraded?bdg("Held back by the size gate","warn"):"",
     R.already_fixed==="yes"?bdg("Already fixed on main","warn"):R.already_fixed==="maybe"?bdg("May be fixed on main","warn"):"",
     (R.duplicate_of||[]).length?bdg("Duplicate of "+R.duplicate_of.map(n=>"#"+n).join(", "),"warn"):""].filter(Boolean).join("");
-  const facts=[["Impact",R.impact],["Workaround",R.workaround||"None known"],["Where",[R.area,R.versions&&R.versions!=="unknown"?"versions "+R.versions:""].filter(Boolean).join(", ")],
-    ["Demand",`${it.comments} comments, ${it.reactions||0} reactions`],["Owner",R.owner]].filter(f=>f[1]);
+  const facts=[["Impact",R.impact],["Workaround",R.workaround&&!/^(none|n\/a|no workaround)/i.test(R.workaround.trim())?R.workaround:""],["Owner",R.owner],
+    ["Demand",it.comments+(it.reactions||0)>0?`${it.comments} comments, ${it.reactions||0} reactions`:""]].filter(f=>f[1]);
   const next=R.next_steps||[],hasCloseChip=next.some(x=>x.kind==="close");
   const closeBtn=!hasCloseChip&&(R.verdict==="close"||(R.close_reason&&R.close_reason!=="none"))?`${abtn(`issue:${it.number}:close`,"Close issue on GitHub",'id="closeIssue"',"primary")}`:"";
   const relNote=R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?`<p style="margin-top:6px"><b>${REL[R.relevance.verdict]}.</b> ${esc(R.relevance.note)}</p>`:"";
-  return `<div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(R.confidence)}. A person still decides.</p>${relNote}
+  return `<div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p>${R.confidence&&R.confidence!=="high"?`<p style="color:var(--ink2);margin-top:4px;font-size:13px">${esc(R.confidence[0].toUpperCase()+R.confidence.slice(1))} confidence.</p>`:""}${relNote}
     ${closeBtn||next.length?`<div class="vact">${closeBtn}${nextChips("issue",it.number,R)}</div>`:""}</div></div>
   ${labelsHTML("issue",it.number,R,it.labels)}
   <div class="card"><p class="tldr">${mdLite(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${mdLite(f[1])}</dd>`).join("")}</dl></div>
-  ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,true)}
-  ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,true)}
+  ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,!rp.length&&!it.related.some(p=>p.state==="OPEN"))}
+  ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,!!ft.code)}
   ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${VT[v]}</span>`:""})()}</p>`).join(""),true):""}
   ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
   ${R.reply_draft?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
-  ${lg.length?det("log",`Session log (${lg.length} steps)`,`<ol class="feed" style="margin:-12px -16px;border-radius:0 0 12px 12px">${feedHTML(lg,"log"+it.number,false,false)}</ol>`,false):""}
   ${histHTML(it,r)}${costHTML(m)}`;
 }
 function legacyHTML(it,R,r){

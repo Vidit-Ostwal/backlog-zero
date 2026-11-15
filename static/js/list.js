@@ -6,7 +6,7 @@ function query(){
   if(v.linked)p.set("linked",v.linked);
   const c=S.cursors[S.page];if(c)p.set("after",c);return p}
 const planOf=()=>S.plan[repo()]||{};
-async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||"";drawPlanSide()}
+async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||""}
 async function load(reset){
   if(S.mode==="planner")return showPlanner();
   if(reset){S.cursors=[null];S.page=0}
@@ -29,44 +29,52 @@ function go(dir){
 }
 function syncPager(){
   $("#prev").disabled=S.loading||S.page===0;$("#next").disabled=S.loading||!S.hasNext;
-  const a=S.page*25+1,b=S.page*25+S.items.length;
-  $("#pinfo").textContent=S.items.length?`${a} to ${b} of ${S.total.toLocaleString()}`:"";
+  $("#pinfo").textContent=S.items.length&&S.mode!=="planner"?`Page ${S.page+1} \u00b7 ${S.total.toLocaleString()} total`:"";
   const pl=S.mode==="planner";$(".listpane").classList.toggle("planner",pl);
   $("#tabIssues").setAttribute("aria-selected",!pl);$("#tabPlanner").setAttribute("aria-selected",pl);
-  $("#vtitle").textContent=pl?(S.planTag?PLAN_TAG[S.planTag]:"Planned for later"):S.pin?"Opened from the usage list":S.view.label;$("#vcount").textContent=pl?`${S.items.length} set aside`:S.pin||(S.loading&&!S.total)?"":`${S.total.toLocaleString()} open`;
+  $("#vtitle").textContent=pl?(S.planTag?PLAN_TAG[S.planTag]:"Planned for later"):S.pin?"Opened from the usage list":S.loading&&!S.total?"Open issues":`${S.total.toLocaleString()} open issues`;$("#vcount").textContent=pl?`${S.items.length} set aside`:"";
   const todo=S.items.filter(i=>!i.verdict&&!busy("issue",i.number)).length;
-  $("#batch").innerHTML=`${ic("play",14)}Analyze page`;$("#batch").disabled=S.loading||!todo;$("#batch").title=todo?`${todo} not analyzed yet`:"Everything on this page is analyzed";
+  const u=S.usage,bk=u&&u.by_kind&&u.by_kind.issue,per=bk&&bk.runs?bk.cost/bk.runs:u&&u.runs?u.cost/u.runs:0,est=per&&todo?per*todo:0;
+  $("#batch").innerHTML=`${ic("play",14)}Analyze page${est?`<span class="est">~${money(est)}</span>`:""}`;$("#batch").disabled=S.loading||!todo;
+  $("#batch").title=todo?`${todo} not analyzed yet${est?`, about ${money(est)} at your average cost per analysis`:""}`:"Everything on this page is analyzed";
 }
 
 /* ----- list ----- */
 function prSummary(rel){
-  if(!rel.length)return `<span class="pr-none">${ic("pr",14)}No PR</span>`;
   const o=rel.filter(p=>p.state==="OPEN").length,m=rel.filter(p=>p.state==="MERGED").length;
   const cls=o?"pr-open":m?"pr-merged":"pr-closed";
-  const bits=[o&&`${o} open`,m&&`${m} merged`,!o&&!m&&`${rel.length} closed`].filter(Boolean).join(", ");
+  const bits=[o&&`${o} PR${o>1?"s":""}`,m&&`${m} merged`,!o&&!m&&`${rel.length} closed`].filter(Boolean).join(", ");
   return `<span class="${cls}">${ic("pr",14)}${bits}</span>`}
+// An issue with no PR says nothing: that is the default, and the verdict covers it.
+function prChip(rel){
+  if(!rel.length)return "";const g=bestGate(rel);
+  return `<span class="prc">${prSummary(rel)}${g?`<span class="sep">\u00b7</span>${gateBdg(g.gate)}`:""}</span>`}
+// The time shown follows the sort: opened for the newest/oldest sorts, updated for the others.
+function whenOf(i){const byNew=["created","oldest"].includes($("#sort").value);const d=byNew?i.createdAt:i.updatedAt;
+  return `<span class="${!byNew&&days(d)>60?"old":""}" title="${byNew?"Opened":"Updated"} ${esc(d)}">${ic("clock",14)}${ago(d)}</span>`}
+// Planned-for-later has its own filter by tag, here instead of in the sidebar.
+function planBar(){
+  const e=Object.values(planOf());if(!e.length)return "";
+  return `<div class="pltags">${[["",`All`,e.length],...Object.entries(PLAN_TAG).map(([k,l])=>[k,l,e.filter(x=>x.tag===k).length])].filter(r=>!r[0]||r[2]).map(([k,l,n])=>`<button class="btn sm" data-pltag="${k}" aria-pressed="${S.planTag===k}">${esc(l)}<span class="ct">${n}</span></button>`).join("")}</div>`}
 function renderList(){
   const el=$("#items");
   if(!S.items.length&&S.mode==="planner"){el.innerHTML=`<div class="empty"><b>Nothing here yet</b>Open an issue and choose <b>Set aside</b> to park it. It leaves your issue list until you move it back.</div>`;syncPager();queue();return}
   if(!S.items.length){el.innerHTML=`<div class="empty"><b>No issues here</b>Nothing matches this view and search. <button class="btn sm" id="clr" style="margin-top:10px">Clear search</button></div>`;
     $("#clr").onclick=()=>{$("#q").value="";load(true)};syncPager();queue();return}
-  el.innerHTML=(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{
-    const b=busy("issue",i.number),v=i.verdict;
+  el.innerHTML=(S.mode==="planner"?planBar():"")+(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{
+    const b=busy("issue",i.number),v=i.verdict,pl=S.mode==="planner"&&planOf()[i.number];
+    const bits=[prChip(i.related),i.comments>0?`<span>${ic("comment",14)}${i.comments}</span>`:"",whenOf(i),chips(i.brief)].filter(Boolean).join("");
     return `<div class="item" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
-      <span class="st ${v||""}">${b?'<span class="spin"></span>':ic(v?VI[v]:"minus",18)}</span>
-      <div><div class="t1"><span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
-      ${S.mode==="planner"&&planOf()[i.number]?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[planOf()[i.number].tag]||planOf()[i.number].tag,planOf()[i.number].tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(planOf()[i.number].ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${planOf()[i.number].note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(planOf()[i.number].note)}</span></div>`:""}`:""}
-      <div class="t2">${i.labels.slice(0,1).map(l=>`<span class="chip">${esc(l)}</span>`).join("")}
-        ${prSummary(i.related)}${(()=>{const b=bestGate(i.related);return b?gateBdg(b.gate):""})()}
-        <span>${ic("comment",14)}${i.comments}</span>
-        <span class="${days(i.updatedAt)>60?"old":""}" title="Updated ${esc(i.updatedAt)}">${ic("clock",14)}${ago(i.updatedAt)}</span>
-        ${chips(i.brief)}</div></div></div>`}).join("");
+      <div><div class="t1">${b||v?`<span class="st ${v||""}">${b?'<span class="spin"></span>':ic(VI[v],16)}</span>`:""}<span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
+      ${pl?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[pl.tag]||pl.tag,pl.tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(pl.ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${pl.note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(pl.note)}</span></div>`:""}`:""}
+      <div class="t2">${bits}</div></div></div>`}).join("");
   syncPager();queue();
 }
 function queue(){
   const pre=repo().replace("/","__")+"__";
   const act=Object.entries(S.jobs).filter(([k,j])=>k.startsWith(pre)&&["queued","running"].includes(j.status));
-  $("#queue").innerHTML=act.length?act.map(([k,j])=>{const m=k.match(/__(issue|pr)(\d+)(__chat)?$/);return `<button class="qi" data-qk="${m[1]}" data-qn="${m[2]}" data-qp="${j.issue||0}" data-qc="${m[3]?1:0}" title="Open ${m[1]==="pr"?"PR":"issue"} #${m[2]}"><span class="spin"></span><span>${m[3]?"Chat on":(m[1]==="pr"?"PR":"Issue")} #${m[2]}</span><span class="sp"></span><span style="color:var(--mute);font-size:12px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.phase||"")}">${esc(j.phase||j.status)}</span></button>`}).join(""):'<div class="qempty">Nothing running</div>';
+  $("#queue").hidden=$("#qHead").hidden=!act.length;
+  $("#queue").innerHTML=act.length?act.map(([k,j])=>{const m=k.match(/__(issue|pr)(\d+)(__chat)?$/);return `<button class="qi" data-qk="${m[1]}" data-qn="${m[2]}" data-qp="${j.issue||0}" data-qc="${m[3]?1:0}" title="Open ${m[1]==="pr"?"PR":"issue"} #${m[2]}"><span class="spin"></span><span>${m[3]?"Chat on":(m[1]==="pr"?"PR":"Issue")} #${m[2]}</span><span class="sp"></span><span style="color:var(--mute);font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.phase||"")}">${esc(j.phase||j.status)}</span></button>`}).join(""):"";
 }
 
 /* ----- detail ----- */
@@ -107,7 +115,6 @@ function staleHTML(it,r){
   const merged=it.related.filter(p=>p.state==="MERGED"&&m.related_states&&m.related_states[p.number]&&m.related_states[p.number]!=="MERGED");
   if(merged.length)out.push(`<div class="oldban"><span>PR ${merged.map(p=>"#"+p.number).join(", ")} ${merged.length>1?"were":"was"} merged since this analysis. Check whether the issue is fixed.</span>${btn}</div>`);
   if(fr&&fr.touching.length)out.push(`<div class="oldban"><span>Code this report points to changed since it was analyzed (main was at ${esc(fr.analyzed_sha)}, now ${esc(fr.current_sha)}): ${fr.touching.map(c=>`${esc(c.sha)} ${esc(c.subject)}`).join("; ")}.</span>${merged.length?"":btn}</div>`);
-  else if(fr&&fr.commits_since>0)out.push(`<div class="oldban soft">main has moved ${fr.commits_since} commit${fr.commits_since===1?"":"s"} since this analysis. None of them touched the files it points to.</div>`);
   const c=S.checkout[it.number];
   if(c&&c.exists&&c.tracked&&c.behind>0)out.push(`<div class="oldban soft">The saved chat checkout is ${c.behind} commit${c.behind===1?"":"s"} behind ${esc(c.branch)} (at ${esc(c.sha)}). Continue this chat offers to update it first.</div>`);
   return out.join("");

@@ -15,7 +15,8 @@ Answer these questions tersely, with evidence:
    path) and run it: it must FAIL on BASE and PASS on HEAD. Record it in issue_test. If none is provided, write a
    minimal one from the issue yourself. If you cannot, set ran=no.
 4. TESTS IN THE PR. List the tests the PR adds or changes (test_review.added, one line each: name and what it covers).
-   Run them on BASE (copy the test files there; they should fail) and on HEAD (should pass) and record that in `tests`.
+   Run them on BASE (copy the test files there; they should fail) and on HEAD (should pass) and say what happened in
+   test_review.note.
    Judge whether they cover the edge cases that matter (empty/None input, unicode, error paths, platform differences,
    backward compatibility, every call site the issue names): test_review.sufficient, with missing cases in gaps.
 5. EXISTING FEEDBACK. Others already reviewed this PR (below). Do not repeat points they made. For each unresolved
@@ -32,6 +33,8 @@ lines. Say what is good, what must change (cite file and line), and what you ver
 mention tools or AI. review_action: approve only when verdict is merge; request_changes when verdict is
 needs_changes with concrete fixes; otherwise comment. A test that passes on both base and head does not prove
 the fix: say so.
+Writing the review: each fact goes in ONE field. summary says what the PR changes; verdict_reason says why you decided
+that, without repeating the summary. If a test could not be run, say so once, in verdict_reason.
 verdict: merge = passes the size gate, minimal enough, solves the issue, the issue's test passes on HEAD, tests
 sufficient or only minor gaps (a PR that FAILS the size gate must never be `merge`); needs_changes = specific fixable problems (not minimal, partial fix, weak tests); needs_human = needs a
 maintainer judgement; close = superseded, invalid, duplicate or no meaningful change; needs_info = cannot judge.

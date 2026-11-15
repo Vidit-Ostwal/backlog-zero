@@ -5,7 +5,7 @@ const SUGG={issue:["Check that the failing test is valid","Try to reproduce it a
 const NS_ICON={review_pr:"pr",validate_test:"check",investigate:"search",close:"x",reply:"comment",post_review:"flag",other:"play"};
 const chatBusy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)+"__chat"]?.status);
 const sidOf=(kind,n)=>{const ts=kind==="issue"?S.viewTs[n]:null;return S.reports[kind+n+(ts?"@"+ts:"")]?.meta?.session_id};
-function nextChips(kind,n,R){return((R&&R.next_steps)||[]).map((x,i)=>`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}
+function nextChips(kind,n,R){return((R&&R.next_steps)||[]).map((x,i)=>kind==="pr"&&x.kind==="post_review"?"":`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}
 function nextHTML(kind,n,R){
   const st=(R&&R.next_steps)||[];if(!st.length)return"";
   return `<div class="next"><div class="nh">What next?</div><div class="nchips">${st.map((x,i)=>`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}</div></div>`;
@@ -13,19 +13,56 @@ function nextHTML(kind,n,R){
 function mdLite(t){
   return esc(t).replace(/```(?:\w+)?\n([\s\S]*?)```/g,(_,c)=>`<pre><code>${c}</code></pre>`).replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>");
 }
+/* One timeline for one Claude session: the issue analysis, each PR review run in that session, and the conversation, in order. */
+const nowStr=()=>{const d=new Date(),p=x=>String(x).padStart(2,"0");return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+const EV_TXT={new:"Issue analyzed",resume:"Issue analyzed again",refresh:"Report updated from the chat"};
+const tlAt=x=>(x||"").slice(5,16);
+function timeline(kind,n){
+  const it=S.items[S.sel],sid=sidOf(kind,n),cur=kind+n,out=[];
+  if(!it)return out;
+  const prs=it.related.map(p=>p.number);
+  if(sid){
+    (S.hist["issue"+it.number]||[]).filter(h=>h.session_id===sid&&h.analyzed_at).forEach(h=>out.push({at:h.analyzed_at,ev:"issue",n:it.number,h}));
+    prs.forEach(pn=>(S.hist["pr"+pn]||[]).filter(h=>h.session_id===sid&&h.analyzed_at).forEach(h=>out.push({at:h.analyzed_at,ev:"pr",n:pn,h})));
+  }
+  // The same session can be talked to from the issue and from its PR, so both transcripts belong in one view.
+  [["issue"+it.number,"Issue #"+it.number],...prs.map(pn=>["pr"+pn,"PR #"+pn])].forEach(([key,label])=>{
+    let last="";((S.chat[key]||{}).messages||[]).filter(m=>m.sid?m.sid===sid:key===cur).forEach(m=>{const at=m.ts||last;last=at;out.push({at,msg:m,from:key===cur?"":label})})});
+  return out.map((o,i)=>({...o,i})).sort((x,y)=>x.at<y.at?-1:x.at>y.at?1:(!!y.ev-!!x.ev)||x.i-y.i);
+}
+function evHTML(o){
+  const h=o.h,v=h.verdict,meta=`${tlAt(h.analyzed_at)}${h.cost!=null?", "+money(h.cost):""}`;
+  const chip=v?`<span class="vchip ${v}">${VT[v]}</span>`:"";
+  return o.ev==="issue"
+    ?`<button class="tl-ev" data-tl="issue:${o.n}" title="Open the analysis">${ic("bug",14)}<b>${EV_TXT[h.mode]||"Issue analyzed"}</b>${chip}<span class="mut">${meta}</span></button>`
+    :`<button class="tl-ev" data-openpr="${o.n}" title="Open the review of PR #${o.n}">${ic("pr",14)}<b>PR #${o.n} ${h.mode==="refresh"?"report updated":"reviewed"}</b>${chip}<span class="mut">${meta}</span></button>`;
+}
+function msgHTML(m,from){
+  const tag=from?`<span class="tl-from">${esc(from)}</span>`:"";
+  return m.role==="user"?`<div class="msg user">${tag}${esc(m.text)}</div>`:m.role==="error"?`<div class="msg err">${esc(m.text)}</div>`
+    :`<div class="msg bot">${tag}${mdLite(m.text)}<div class="mm">${m.cost!=null?money(m.cost)+", ":""}${m.turns?m.turns+" turns, ":""}${m.actions?m.actions+" actions, ":""}${m.seconds||0}s</div></div>`;
+}
 function msgsHTML(kind,n){
-  const sid=sidOf(kind,n),ms=((S.chat[kind+n]||{}).messages||[]).filter(m=>!m.sid||m.sid===sid);
-  if(!ms.length)return `<div class="ch-empty">No messages yet. Pick a suggestion or tell Claude what to do.</div>`;
-  return ms.map(m=>m.role==="user"?`<div class="msg user">${esc(m.text)}</div>`:m.role==="error"?`<div class="msg err">${esc(m.text)}</div>`
-    :`<div class="msg bot">${mdLite(m.text)}<div class="mm">${m.cost!=null?money(m.cost)+", ":""}${m.turns?m.turns+" turns, ":""}${m.actions?m.actions+" actions, ":""}${m.seconds||0}s</div></div>`).join("");
+  const tl=timeline(kind,n);
+  if(!tl.length)return `<div class="ch-empty">No messages yet. Pick a suggestion or tell Claude what to do.</div>`;
+  const talked=tl.some(o=>o.msg);
+  return tl.map(o=>o.ev?evHTML(o):msgHTML(o.msg,o.from)).join("")+(talked?"":`<div class="ch-empty">No messages yet. Pick a suggestion or tell Claude what to do.</div>`);
+}
+// The analysis and the PR reviews live in other files than the chat, so fetch them for this issue (at most every 10 seconds).
+let tlAtLoad={};
+async function loadTimeline(it){
+  if(!it||Date.now()-(tlAtLoad[it.number]||0)<10000)return;tlAtLoad[it.number]=Date.now();
+  await Promise.all([getHist("issue",it.number),...it.related.map(p=>getHist("pr",p.number)),
+    ...it.related.map(async p=>{const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=pr&number=${p.number}`).catch(()=>null);if(d)S.chat["pr"+p.number]=d})]);
+  if(S.items[S.sel]===it)document.querySelectorAll(".ch-body").forEach(c=>{const m=c.id.match(/^cb-(issue|pr)(\d+)$/);if(m)drawChat(m[1],+m[2])});
 }
 function drawChat(kind,n){const b=$("#cb-"+kind+n);if(!b)return;b.innerHTML=msgsHTML(kind,n);b.scrollTop=b.scrollHeight}
 function chatHTML(kind,n,R,meta,tall){
   if(!meta?.session_id)return `<div class="panel"><div class="ph" style="padding:20px"><b>Chat is not available</b>Analyze again to start a session you can talk to.</div></div>`;
-  const id=kind+n,run=chatBusy(kind,n);
+  const id=kind+n,run=chatBusy(kind,n);loadTimeline(S.items[S.sel]);
   const extra=((R&&R.next_steps)||[]).filter(x=>["validate_test","investigate","other","reply"].includes(x.kind)).map(x=>[x.label,x.message]);
   const sugg=[...extra,...SUGG[kind].map(t=>[t,t])].slice(0,4);
-  return `<div class="chat${tall?" tall":""}" id="chat-${id}"><div class="ch-h"><b>Talk to Claude</b><span class="mut">This is the same session as the analysis</span><span class="sp"></span>
+  return `<div class="chat${tall?" tall":""}" id="chat-${id}"><div class="ch-h"><b>Talk to Claude</b><span class="mut">One session: the analysis, the PR reviews and this conversation</span><span class="sp"></span>
     <button class="btn sm" data-chat-update="${kind}:${n}" ${run?"disabled":""} title="Ask Claude to rewrite its report using what you discussed">Update the report</button>
     <button class="btn sm" data-chat-term="${kind}:${n}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button></div>
     <div class="ch-body" id="cb-${id}">${msgsHTML(kind,n)}</div>
@@ -48,7 +85,7 @@ async function sendChat(kind,n,text){
   if(kind==="issue")S.tab="chat";
   try{await post("/api/chat",{repo:repo(),kind,number:n,message:text,ts:(kind==="issue"?S.viewTs[n]:"")||""});
     S.draft[kind+n]="";S.chatOpen[kind+n]=true;delete S.live[jk(kind,n)+"__chat"];
-    const c=S.chat[kind+n]||(S.chat[kind+n]={messages:[]});c.messages.push({role:"user",text,sid:sidOf(kind,n)});
+    const c=S.chat[kind+n]||(S.chat[kind+n]={messages:[]});c.messages.push({role:"user",text,sid:sidOf(kind,n),ts:nowStr()});
     await poll();renderDetail();drawChat(kind,n);$("#chat-"+kind+n)?.scrollIntoView({block:"nearest"});livePoll();
   }catch(e){toast(e.message)}
 }

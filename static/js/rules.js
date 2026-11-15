@@ -59,8 +59,8 @@ async function rulesAction(act,kind,n){
 /* ----- all rules, in the sidebar and a list to remove from ----- */
 async function loadRuleList(){S.ruleList=await api("/api/rules").catch(()=>S.ruleList);drawRulesSide()}
 function drawRulesSide(){
-  const l=S.ruleList||{issue:[],pr:[]},n=l.issue.length+l.pr.length,el=$("#rlSide");if(!el)return;
-  el.innerHTML=`<button class="qi plrow" data-rulesopen="1" title="Rules added to the prompts after a chat"><span>${n?`${n} rule${n===1?"":"s"} added`:"No rules yet"}</span><span class="sp"></span><span class="ct">${n||""}</span></button>`;
+  const l=S.ruleList||{issue:[],pr:[]},n=l.issue.length+l.pr.length,el=$("#rlTxt");if(!el)return;
+  el.textContent=n?`Prompt rules (${n})`:"Prompt rules";
 }
 function openRules(){
   const l=S.ruleList||{issue:[],pr:[]},sec=(t,title)=>`<h4 style="margin:14px 0 6px">${title}</h4>${l[t].length?l[t].map((x,i)=>`<div class="rrow"><span>${esc(x)}</span><button class="btn sm" data-rulesrm="${t}:${i}">Remove</button></div>`).join(""):'<div class="mut">None</div>'}`;

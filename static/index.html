@@ -10,31 +10,30 @@
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/detail.css">
 <link rel="stylesheet" href="/static/css/components.css">
+<link rel="stylesheet" href="/static/css/onboarding.css">
 <link rel="stylesheet" href="/static/css/responsive.css">
 </head>
 <body>
+<div class="ob" id="ob" hidden></div>
 <div class="app">
   <aside class="side">
     <div class="brand"><img class="logo" id="logo" src="/static/logo.svg" alt="" width="26" height="26"><span id="brandName">Backlog Zero</span></div>
     <label class="repo"><span class="sr">Repository</span><span id="repoic"></span><input id="repo" placeholder="owner/repo" spellcheck="false"></label>
-    <div class="grp">Analysis queue</div>
-    <div class="queue" id="queue"></div>
-    <div class="grp">Claude sessions<span class="gcount" id="lvCount"></span></div>
-    <div class="queue" id="lvSide"></div>
-    <div class="grp">Planned for later</div>
-    <div class="queue" id="plSide"></div>
-    <div class="grp">Prompt rules</div>
-    <div class="queue" id="rlSide"></div>
-    <div class="grp">Spend</div>
+    <div class="grp" id="qHead" hidden>Analysis queue</div>
+    <div class="queue" id="queue" hidden></div>
+    <div class="grp" id="lvHead" hidden>Claude sessions<span class="gcount" id="lvCount"></span></div>
+    <div class="queue" id="lvSide" hidden></div>
+    <div class="grp">Usage</div>
     <button class="spend" id="spend" title="Show usage details"><b id="spTot">$0.00</b><span id="spSub">No analyses yet</span></button>
-    <div class="grp">Impact</div>
-    <button class="spend" id="impact" title="What this app has analyzed and resolved"><b id="imTot">0</b><span id="imSub">Nothing analyzed yet</span></button>
-    <div class="grp">Local clone</div>
-    <div class="mini"><div class="mt"><span class="dot" id="syDot"></span><b id="syTxt">Checking</b></div><div class="ms" id="sySub"></div><button class="btn sm" id="sync" title="Fetch origin and bring the local clone up to date with its default branch">Sync</button></div>
-    <div class="grp">Local storage</div>
-    <div class="mini"><div class="mt"><b id="stTot">-</b></div><div class="ms" id="stSub">Checking</div><button class="btn sm" id="free" title="Remove every local checkout that no running analysis is using. They are rebuilt when needed. The shared clone stays.">Free up</button></div>
+    <button class="spend inrow" id="impact" title="What this app has analyzed and resolved"><span>Impact</span><span class="sp"></span><span class="ct" id="imTot"></span></button>
+    <details class="local" id="localBox"><summary><span class="dot" id="locDot"></span><span id="locTxt">Local copy</span></summary>
+      <div class="mini"><div class="mt"><span class="dot" id="syDot"></span><b id="syTxt">Checking</b></div><div class="ms" id="sySub"></div><button class="btn sm" id="sync" title="Fetch origin and bring the local clone up to date with its default branch">Sync</button></div>
+      <div class="mini"><div class="mt"><b id="stTot">-</b></div><div class="ms" id="stSub">Checking</div><button class="btn sm" id="free" title="Remove every local checkout that no running analysis is using. They are rebuilt when needed. The shared clone stays.">Free up</button></div>
+    </details>
     <div class="sidefoot">
       <span class="who"><span class="dot" id="adot"></span><span id="atxt">Checking GitHub login</span></span>
+      <button class="ghost" id="rulesBtn" title="Rules added to the prompts after a chat"><span id="rlic"></span><span id="rlTxt">Prompt rules</span></button>
+      <button class="ghost" id="resetup" title="Change the repository or sign in again"><span id="rsic"></span>Repository and sign-in</button>
       <button class="ghost hint" id="help"><span id="kbic"></span>Keyboard shortcuts</button>
       <button class="ghost" id="theme"><span id="thic"></span>Switch theme</button>
     </div>
@@ -46,9 +45,9 @@
     <div class="lh">
       <div class="ltitle"><button class="iconb" id="tside" title="Show or hide the sidebar" aria-label="Show or hide the sidebar"></button><h1 id="vtitle">All open issues</h1><span id="vcount"></span></div>
       <div class="tabs ltabs" role="tablist"><button class="tab" role="tab" id="tabIssues" aria-selected="true">Issues</button><button class="tab" role="tab" id="tabPlanner" aria-selected="false" title="Issues you set aside by hand">Planned for later<span class="ct" id="plCount"></span></button></div>
-      <label class="search"><span id="seic"></span><span class="sr">Search issues</span><input id="q" type="search" placeholder="Search issues" autocomplete="off"><kbd>/</kbd></label>
+      <label class="search"><span id="seic"></span><span class="sr">Search issues</span><input id="q" type="search" placeholder="Search issues" autocomplete="off"></label>
       <div class="lrow">
-        <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option></select>
+        <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="stale">Least recently updated</option></select>
         <span class="sp"></span>
         <button class="btn sm" id="batch"></button>
       </div>
@@ -93,6 +92,7 @@
 <script src="/static/js/sessions.js"></script>
 <script src="/static/js/wiring.js"></script>
 <script src="/static/js/panes.js"></script>
+<script src="/static/js/onboarding.js"></script>
 <script src="/static/js/init.js"></script>
 </body>
 </html>

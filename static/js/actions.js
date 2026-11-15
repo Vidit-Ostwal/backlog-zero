@@ -225,12 +225,6 @@ async function showPlanner(tag){
   renderList();if(innerWidth>820&&S.items.length)select(0);else renderDetail();
 }
 function showIssues(){S.mode="issues";S.planTag="";load(true)}
-// The sidebar section: what is parked, by tag. A click opens the planner on that tag.
-function drawPlanSide(){
-  const e=Object.values(planOf()),el=$("#plSide");if(!el)return;
-  el.innerHTML=e.length?Object.entries(PLAN_TAG).map(([k,l])=>{const n=e.filter(x=>x.tag===k).length;
-    return n?`<button class="qi plrow" data-pltag="${k}" aria-pressed="${S.mode==="planner"&&S.planTag===k}"><span>${l}</span><span class="sp"></span><span class="ct">${n}</span></button>`:""}).join(""):'<div class="qempty">Nothing set aside</div>';
-}
 async function setAside(it){
   const cur=planOf()[it.number];
   if(cur){await savePlan(it,"","");toast("Moved back to your issues");return}
@@ -241,7 +235,7 @@ async function setAside(it){
   await savePlan(it,r.reason,r.text);toast("Set aside in Planned for later");
 }
 async function savePlan(it,tag,note){
-  try{const d=await post("/api/planner",{repo:repo(),number:it.number,tag,note});S.plan[repo()]=d.entries;$("#plCount").textContent=Object.keys(d.entries).length||"";drawPlanSide()}catch(e){toast(e.message);return}
+  try{const d=await post("/api/planner",{repo:repo(),number:it.number,tag,note});S.plan[repo()]=d.entries;$("#plCount").textContent=Object.keys(d.entries).length||""}catch(e){toast(e.message);return}
   const i=S.items.indexOf(it);
   const leaves=S.mode==="planner"?!tag:!!tag;   // it moves to the other tab
   if(leaves&&i>=0){S.items.splice(i,1);if(S.mode==="issues")S.total=Math.max(0,S.total-1);S.sel=-1;renderList();if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}

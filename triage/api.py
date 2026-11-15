@@ -12,7 +12,7 @@ from .config import (APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GA
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, merge_pr, review_pr, update_pr_branch
-from . import ci, live, rules
+from . import ci, live, rules, setup
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
@@ -33,6 +33,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def local_only(self):
+        """Setup routes start a GitHub sign-in, so only a page served from this machine may call them."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        origin = self.headers.get("Origin")
+        ok = host in ("127.0.0.1", "localhost", "::1") and (not origin or urlparse(origin).hostname in ("127.0.0.1", "localhost", "::1"))
+        if not ok:
+            self.send_json({"error": "Setup is only available from this machine."}, 403)
+        return ok
 
     def params(self):
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
@@ -63,6 +72,19 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/config":
                 self.send_json({"app_name": APP_NAME, "app_tagline": APP_TAGLINE, "default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET, "project_name": PROJECT_NAME,
                                 "gate_limit": GATE_LIMIT, "approve_ci": APPROVE_CI, "suggest_labels": SUGGEST_LABELS, "page_size": PAGE_SIZE})
+            elif path == "/api/setup/status":
+                if self.local_only():
+                    self.send_json(setup.status())
+            elif path == "/api/setup/repos":
+                if self.local_only():
+                    self.send_json({"repos": setup.list_repos()})
+            elif path == "/api/setup/check-repo":
+                if self.local_only():
+                    q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                    try:
+                        self.send_json(setup.check_repo(q.get("repo", "")))
+                    except ValueError as e:
+                        self.send_json({"error": str(e)}, 400)
             elif path == "/api/auth":
                 self.send_json(auth_status())
             elif path == "/api/list":
@@ -172,6 +194,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             route = urlparse(self.path).path
+            if route.startswith("/api/setup/"):
+                if not self.local_only():
+                    return
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                try:
+                    if route == "/api/setup/gh-login":
+                        return self.send_json(setup.start_gh_login())
+                    if route == "/api/setup/gh-login-cancel":
+                        setup.cancel_gh_login()
+                        return self.send_json({"ok": True})
+                    if route == "/api/setup/complete":
+                        return self.send_json(setup.complete(str(b.get("repo") or "")))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                return self.send_json({"error": "not found"}, 404)
             if route == "/api/resume":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or b.get("kind") not in ("pr", "issue"):

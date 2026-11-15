@@ -6,7 +6,7 @@ async function loadUsage(off){
   const u=S.usage;$("#spTot").textContent=money(u.cost);
   $("#spSub").textContent=u.runs?`${u.runs} analyses, average ${money(u.cost/u.runs)}`:"No analyses yet";
   if($("#umod").classList.contains("on"))drawUsage();
-  loadImpactSummary();
+  loadImpactSummary();try{syncPager()}catch{}
 }
 const WHAT=r=>r.mode==="chat"?"Chat":r.mode==="refresh"?"Report update":r.kind==="pr"?"PR review":"Issue analysis";
 function drawUsage(){

@@ -31,6 +31,13 @@ Do this, in order:
    the answer in related_prs (empty list if none).
 8. priority: p1 = fix now (critical, or major and many users with a small fix); p2 = soon; p3 = normal; p4 = low or
    nice to have. Weigh severity, reach, and how cheap the fix is.
+Writing the report: each fact goes in ONE field, because the person reads all of them together.
+- tldr is the symptom a user sees, in one plain sentence. root_cause is the mechanism and names the function; file
+  paths and line numbers belong only in fix_locations. Do not restate one field in another.
+- repro_details says what you ran and the result, in two sentences. Leave out environment trouble and permission
+  prompts.
+- If a test or tool could not be run, say so once, in verdict_reason, and do not repeat it in risks or in a PR
+  assessment. Risks are only things that could go wrong with the fix itself.
 verdict (issues): merge = an open related PR already fixes it, looks ready and passes its size_gate (fewer than
 {limit} changed lines outside tests/docs); needs_changes = a related PR exists
 but is flawed or incomplete; needs_human = valid and no adequate fix yet; needs_info = cannot reproduce / missing

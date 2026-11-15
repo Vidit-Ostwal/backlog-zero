@@ -112,3 +112,58 @@ button.qi{width:100%;border:0;text-align:left;cursor:pointer;font:inherit;font-s
 .rmeta{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.rmeta select{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:2px 6px}
 .rv2{display:flex;gap:8px;align-items:center}.rq{font-size:12.5px;color:var(--ink2);border-left:2px solid var(--line);padding-left:8px}
 .rrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line2)}
+
+/* ===== list and sidebar, trimmed ===== */
+.side [hidden]{display:none!important}
+.t1 .st{margin:0;height:auto;align-self:center;flex:none}
+.t1 .st .spin{width:14px;height:14px}
+.prc{display:inline-flex;align-items:center;gap:6px}.prc .sep{color:var(--none)}
+.est{margin-left:6px;color:var(--mute);font-weight:500;font-size:12.5px}
+.pltags{display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line2)}
+.pltags .btn{gap:6px}.pltags .btn[aria-pressed=true]{background:var(--accentbg);border-color:var(--accent);color:var(--accent)}
+.pltags .ct{color:var(--mute);font-weight:500}
+.usagerow{width:calc(100% - 8px);margin:4px 4px 0;border:1px solid var(--line);text-align:left;font-weight:500}
+.usagerow:hover{border-color:var(--accent)}.usagerow .ct{color:var(--mute);font-weight:600}
+.local{margin:6px 4px 0}
+.local summary{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;font-size:13px;color:var(--mute);cursor:pointer;list-style:none}
+.local summary::-webkit-details-marker{display:none}
+.local summary:hover{color:var(--ink)}
+.local[open] summary{color:var(--ink)}
+.local .mini{margin:4px 0 0}
+@media(min-width:821px){#tside{display:none}.app.side-off #tside{display:grid}}
+.item{grid-template-columns:minmax(0,1fr)}
+
+/* ===== analysis view ===== */
+.more{position:relative}
+.more summary{list-style:none;cursor:pointer;padding:6px 12px;line-height:1.5;letter-spacing:.05em}
+.more summary::-webkit-details-marker{display:none}
+.more[open] summary{background:var(--canvas)}
+.more .menu{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:190px;display:flex;flex-direction:column;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(16,24,40,.14)}
+.more .menu button{display:flex;align-items:center;gap:8px;border:0;background:none;text-align:left;padding:7px 10px;border-radius:6px;font-weight:500}
+.more .menu button:hover{background:var(--canvas)}
+.more.up .menu{top:auto;bottom:calc(100% + 4px)}
+.dsheet summary{cursor:pointer;font-weight:600;color:var(--ink2)}
+.dacts .more{align-self:flex-start}
+
+/* ===== sidebar overflow fixes ===== */
+/* The queue rule `.qi>span:nth-child(2){flex:none}` also matched session names and the Impact spacer. */
+.qi.lvopen>.lvn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.qi.lvopen>.lvt{flex:none;overflow:visible}
+.qi>.sp{flex:1 1 auto;min-width:0}
+.qi.lvopen{overflow:hidden}
+.side{overflow-x:hidden}
+.spend,.usagerow{width:auto;align-self:stretch;margin-left:4px;margin-right:4px;min-width:0}
+.spend>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who{min-width:0}.who #atxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sidefoot .ghost{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* inside the opened local box the summary line already says "Up to date · 4.7 GB": show only the detail and the buttons */
+.local .mini .mt{display:none}
+.local .mini .ms{-webkit-line-clamp:3}
+.qi>span.sp{flex:1 1 auto;min-width:0}.lvt:empty{display:none}
+.spend.inrow{flex-direction:row;align-items:center;gap:8px;padding:6px 12px;margin-top:4px}
+.spend.inrow>span:first-child{color:var(--ink2);font-weight:500;font-size:13px}.spend.inrow .ct{font-weight:600}
+
+/* ===== chat timeline ===== */
+.tl-ev{align-self:center;display:flex;align-items:center;gap:8px;max-width:100%;margin:6px 0;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12.5px;color:var(--ink2);flex-wrap:wrap;justify-content:center}
+.tl-ev:hover{border-color:var(--accent)}.tl-ev b{font-weight:600}.tl-ev .vchip{font-size:12px}
+.tl-from{display:block;font-size:11.5px;font-weight:600;opacity:.7;margin-bottom:2px}
