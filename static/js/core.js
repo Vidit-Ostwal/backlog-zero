@@ -13,7 +13,7 @@ const P={check:'<path d="M3 8.5l3.2 3L13 4.5"/>',x:'<path d="M4 4l8 8M12 4l-8 8"
  help:'<circle cx="8" cy="8" r="6"/><path d="M6.3 6.4a1.8 1.8 0 113 1.3c-.7.5-1.3.9-1.3 1.7M8 11.6v.1"/>',
  sun:'<circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/>',
  kb:'<rect x="1.8" y="4" width="12.4" height="8" rx="1.6"/><path d="M4.5 7h.1M7 7h.1M9.5 7h.1M12 7h.1M5 9.8h6"/>',
- logo:'<circle cx="8" cy="8" r="6.3"/><path d="M5.3 8.3l2 2 3.5-4"/>',repo:'<path d="M3 2.5h8.5a1.5 1.5 0 011.5 1.5v9.5H4.5A1.5 1.5 0 013 12V2.5zM3 12a1.5 1.5 0 011.5-1.5H13"/>',
+ repo:'<path d="M3 2.5h8.5a1.5 1.5 0 011.5 1.5v9.5H4.5A1.5 1.5 0 013 12V2.5zM3 12a1.5 1.5 0 011.5-1.5H13"/>',
  minus:'<path d="M4 8h8"/>',menu:'<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>',bell:'<path d="M3.8 11V7.4a4.2 4.2 0 018.4 0V11l1.2 1.6H2.6zM6.4 14.3a1.7 1.7 0 003.2 0"/>',dot:'<circle cx="8" cy="8" r="2"/>',term:'<path d="M3 4l4 4-4 4M8.5 12.5H13"/>',
  file:'<path d="M4 2.5h5l3 3V13.5H4z"/><path d="M9 2.5v3h3"/>',edit:'<path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 012 2L5.7 12.3z"/>'};
 const ic=(n,s)=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true"${s?` style="width:${s}px;height:${s}px"`:""}>${P[n]}</svg>`;
@@ -34,4 +34,4 @@ async function api(p,o){const r=await fetch(p,o);const j=await r.json().catch(()
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2000)}
 
 /* ----- static icons ----- */
-$("#logo").innerHTML=ic("logo",15);$("#tside").innerHTML=ic("menu",16);$("#bellic").innerHTML=ic("bell",18);$("#repoic").innerHTML=ic("repo");$("#seic").innerHTML=ic("search");$("#kbic").innerHTML=ic("kb");$("#thic").innerHTML=ic("sun");
+$("#tside").innerHTML=ic("menu",16);$("#bellic").innerHTML=ic("bell",18);$("#repoic").innerHTML=ic("repo");$("#seic").innerHTML=ic("search");$("#kbic").innerHTML=ic("kb");$("#thic").innerHTML=ic("sun");

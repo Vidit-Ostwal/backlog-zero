@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Backlog Zero">
+  <rect width="64" height="64" rx="15" fill="#2B59FF"/>
+  <ellipse cx="30" cy="33" rx="12.5" ry="18" fill="none" stroke="#fff" stroke-width="6.5"/>
+  <path d="M22.5 34.5l7 7L51 16" fill="none" stroke="#7CF5B4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

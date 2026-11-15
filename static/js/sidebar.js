@@ -25,8 +25,9 @@ async function loadStorage(){
     const n=d.worktrees.length;$("#stSub").textContent=`Clone ${gb(d.clones_bytes)}, checkouts ${gb(d.worktrees_bytes)}`;$("#stSub").title=`${n} checkout${n===1?"":"s"} use ${gb(d.worktrees_bytes)}. The shared repo clone uses ${gb(d.clones_bytes)}.`}catch{}
 }
 $("#free").onclick=async()=>{
+  if(!confirm("Remove all local checkouts that no running analysis is using?\n\nThey are rebuilt automatically when needed, for example by Continue this chat. A Terminal chat that is open will lose its folder. The shared repository clone stays."))return;
   const b=$("#free");b.disabled=true;
-  try{const r=await api("/api/cleanup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  try{const r=await api("/api/cleanup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({all:true})});
     pollEvents()}
   catch(e){toast(e.message)}finally{b.disabled=false;loadStorage()}
 };

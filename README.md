@@ -1,3 +1,5 @@
+<img src="static/logo.svg" alt="" width="72" align="right">
+
 # Backlog Zero
 
 **Claude reproduces the bug and checks the PR. You make the call.**

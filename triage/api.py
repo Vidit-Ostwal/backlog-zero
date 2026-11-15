@@ -241,8 +241,10 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:  # noqa: BLE001
                     return self.send_json({"error": f"Could not sync: {str(e)[:300]}"}, 422)
             if route == "/api/cleanup":
-                r = sweep(1)
-                notify("cleanup", f"Freed {r['freed_bytes'] / 1e9:.1f} GB from {len(r['removed'])} merged or closed checkouts" if r["removed"]
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                r = sweep(1, everything=bool(b.get("all")))
+                what = "checkouts" if b.get("all") else "merged or closed checkouts"
+                notify("cleanup", f"Freed {r['freed_bytes'] / 1e9:.1f} GB from {len(r['removed'])} {what}" if r["removed"]
                        else "Nothing to free up", "")
                 return self.send_json(r)
             if route != "/api/analyze":

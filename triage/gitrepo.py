@@ -217,8 +217,11 @@ def dir_bytes(path):
         return 0
 
 
-def sweep(min_age_h=6):
-    """Delete local checkouts (and PR refs) of items that are merged or closed. Reports and history are kept."""
+def sweep(min_age_h=6, everything=False):
+    """Delete local checkouts (and PR refs) of items that are merged or closed. Reports and history are kept.
+
+    With everything=True (the Free up button) every checkout that no running job uses is removed, whatever the item's state:
+    they are all rebuilt on demand."""
     freed, removed, states = 0, [], {}
     wt = WORK / "wt"
 
@@ -233,11 +236,11 @@ def sweep(min_age_h=6):
     busy = {str(w) for j in list(jobs.values()) if j.get("status") in ("queued", "running") for w in j.get("_dirs", [])}
     for d in sorted(wt.iterdir()) if wt.exists() else []:
         m = NAME_RE.match(d.name)
-        if not m or str(d) in busy or time.time() - d.stat().st_mtime < min_age_h * 3600:
+        if not m or str(d) in busy or (not everything and time.time() - d.stat().st_mtime < min_age_h * 3600):
             continue
         repo = m["repo"].replace("__", "/", 1)
         stale = time.time() - d.stat().st_mtime > STALE_DAYS * 86400  # rebuildable via Continue this chat, so don't keep it forever
-        if not stale and state(repo, m["kind"], int(m["n"])) not in ("MERGED", "CLOSED"):
+        if not everything and not stale and state(repo, m["kind"], int(m["n"])) not in ("MERGED", "CLOSED"):
             continue
         size, clone = dir_bytes(d), WORK / m["repo"]
         with lock_for(repo):

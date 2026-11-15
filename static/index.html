@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backlog Zero</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/base.css">
@@ -14,7 +15,7 @@
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand"><span class="logo" id="logo"></span><span id="brandName">Backlog Zero</span></div>
+    <div class="brand"><img class="logo" id="logo" src="/static/logo.svg" alt="" width="26" height="26"><span id="brandName">Backlog Zero</span></div>
     <label class="repo"><span class="sr">Repository</span><span id="repoic"></span><input id="repo" placeholder="owner/repo" spellcheck="false"></label>
     <div class="grp">Analysis queue</div>
     <div class="queue" id="queue"></div>
@@ -25,7 +26,7 @@
     <div class="grp">Local clone</div>
     <div class="mini"><div class="mt"><span class="dot" id="syDot"></span><b id="syTxt">Checking</b></div><div class="ms" id="sySub"></div><button class="btn sm" id="sync" title="Fetch origin and bring the local clone up to date with its default branch">Sync</button></div>
     <div class="grp">Local storage</div>
-    <div class="mini"><div class="mt"><b id="stTot">-</b></div><div class="ms" id="stSub">Checking</div><button class="btn sm" id="free" title="Remove the local checkouts of merged and closed items. Continue this chat rebuilds one if you need it again.">Free up</button></div>
+    <div class="mini"><div class="mt"><b id="stTot">-</b></div><div class="ms" id="stSub">Checking</div><button class="btn sm" id="free" title="Remove every local checkout that no running analysis is using. They are rebuilt when needed. The shared clone stays.">Free up</button></div>
     <div class="sidefoot">
       <span class="who"><span class="dot" id="adot"></span><span id="atxt">Checking GitHub login</span></span>
       <button class="ghost hint" id="help"><span id="kbic"></span>Keyboard shortcuts</button>
