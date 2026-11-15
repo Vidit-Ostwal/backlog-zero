@@ -32,7 +32,7 @@ async function closeIssue(it,R){
 function ciWarn(n){const c=S.ci[n];if(!c||c.state==="success"||c.state==="none")return"";
   return "\n\nHeads up: "+(c.state==="failure"?`CI is failing (${c.failing.slice(0,3).join(", ")}).`:c.state==="waiting"?"CI has not run yet because its workflows wait for your approval.":"CI is still running.");}
 async function postReview(n,action){
-  const pr=S.reports["pr"+n]?.report;if(!pr)return;
+  const pr=S.reports["pr"+n]?.report||{};
   const L={approve:["Approve","Approve PR #"+n],request_changes:["Request changes","Request changes on PR #"+n]}[action];
   const r=await actionModal({title:L[1],intro:`This posts a GitHub review on PR #${n} as ${S.user||"you"}. It can't be undone from here. Edit the text first if you like.${action==="approve"?ciWarn(n):""}`,
     label:"Review comment",optional:action==="approve",text:pr.review_comment||"",confirm:L[0]});
@@ -58,7 +58,7 @@ async function approveWorkflows(n){
   catch(e){toast(e.message)}
 }
 async function closePr(n){
-  const pr=S.reports["pr"+n]?.report;if(!pr)return;
+  const pr=S.reports["pr"+n]?.report||{};
   const r=await actionModal({title:`Close PR #${n} without merging`,intro:`This closes the PR on GitHub as ${S.user||"you"} and posts the comment below. Edit it first if you like.`,
     label:"Closing comment",optional:true,text:pr.review_comment||"",confirm:"Close PR"});
   if(!r)return;
@@ -138,7 +138,7 @@ function planSteps(p,finish){   // [short line for the page, full line for the c
     finish==="now"&&["Merge","Merge it now."]].filter(Boolean);
 }
 async function decide(finish,n){
-  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),pr=S.reports["pr"+n]?.report,bi=S.branch[n];if(!p||!pr)return;
+  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),pr=S.reports["pr"+n]?.report||{},bi=S.branch[n];if(!p)return;
   const behind=canUpdate(bi),steps=planSteps(p,finish),merging=finish!=="approve";
   const r=await actionModal({title:`${finish==="approve"?"Approve":finish==="auto"?"Approve and enable auto-merge for":"Approve and merge"} PR #${n}`,
     confirm:finish==="approve"?"Approve":finish==="auto"?"Approve and enable auto-merge":"Approve and merge",label:"Approval comment",optional:true,text:pr.review_comment||"",

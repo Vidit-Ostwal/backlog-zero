@@ -1,0 +1,1 @@
+- Say whether the change preserves backward compatibility for existing inputs, data and users, and verify the pre-existing case still works.

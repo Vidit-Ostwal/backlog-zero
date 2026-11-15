@@ -175,25 +175,27 @@ function prRow(p){
 // The actions come last, after everything there is to read: read first, then decide. Approving never waits for CI:
 // it releases held workflow runs, approves, and (if you choose) turns on auto-merge so GitHub merges when checks pass.
 function decisionHTML(p,pr,open,done,bi){
-  if(!open||!pr.review_comment)return"";
-  const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
+  if(!open)return"";
+  const rec=pr?.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
   const held=S.wf[p.number]?.runs?.length||0,behind=canUpdate(bi),prep=behind||held>0;
   const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Analyze it again first.":fail?"Over the size gate, so approving is disabled":"";
   const nowOff=off||prep?"disabled":"",nowWhy=why||(prep?"The branch needs updating or CI has not run yet, so enable auto-merge instead":"Approve and merge right now");
   const pri=a=>rec===a?"primary":"";
   const sheet=planSteps(p,"auto").map(x=>`<li>${esc(x[0])}</li>`).join("");
+  const com=pr?.review_comment||"";
   return `<section class="decide" id="decide"><h3>Your decision</h3>
+    ${pr?"":`<p class="mut" style="margin:-6px 0 12px">Claude has not reviewed this PR. You can decide without a review: the comment boxes start empty, and nothing is checked for you.</p>`}
     <div class="dgrid"><div class="dacts">
       <button class="btn ${pri("approve")}" data-decide="auto:${p.number}" ${off} title="${esc(why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}">Approve and enable auto-merge</button>
       <button class="btn" data-decide="now:${p.number}" ${nowOff} title="${esc(nowWhy)}">Approve and merge</button>
       <button class="btn" data-decide="approve:${p.number}" ${off} title="${esc(why||"Approve on GitHub and leave the merge to someone else")}">Approve only</button>
       <button class="btn ${pri("request_changes")}" data-rv="request_changes" data-p="${p.number}" title="Ask the author for changes">Request changes</button>
-      ${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}
+      ${pr?.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}
       ${held>0&&CFG.approve_ci?`<button class="btn" data-wf="${p.number}" title="Only let CI run, without approving the PR">Approve workflow runs only</button>`:""}
     </div>
     <div class="dsheet"><div class="dsh">Approve and enable auto-merge does this, in order</div><ol>${sheet}</ol>
       <p class="mut">${ciPolicy(S.ci[p.number],p.number)} Nothing is sent to GitHub until you confirm.</p></div></div>
-    <details class="dcom"><summary>Review comment that will be posted</summary><p>${esc(pr.review_comment)}</p></details>
+    ${com?`<details class="dcom"><summary>Review comment that will be posted</summary><p>${esc(com)}</p></details>`:""}
     ${done?`<p class="ddone">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</section>`;
 }
 const rulingMeta=(p,r2)=>`${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}`;
@@ -208,9 +210,9 @@ function prReviewHTML(it,p){
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
     ${reviewed?"":`<div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${rulingMeta(p,r2)}${open?ciBdg(S.ci[p.number]):""}</div>`}</div>
     <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
-  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${reviewed?"":wfBanner(p)}`;
-  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
-  if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${b?wfBanner(p):""}`;
+  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests. Or decide below without a review."}</div></div>${feedbackHTML(p)}${filesHTML(p)}${b?"":decisionHTML(p,null,open,done,bi)}`;
+  if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}${decisionHTML(p,null,open,done,bi)}`;
   const risks=pr.risks||[],talk=!!S.chatOpen["pr"+p.number];
   h+=`<section class="ruling ${pr.verdict}" style="margin-top:12px">
     <div class="rl-top"><div class="rl-v"><span class="rl-i">${ic(VI[pr.verdict],18)}</span><h3>${VT[pr.verdict]}</h3><span>Confidence ${esc(pr.confidence)}. A person still decides.</span></div>
