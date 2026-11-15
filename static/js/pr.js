@@ -154,6 +154,13 @@ function prRow(p){
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
+// The actions come last, after everything there is to read: read first, then decide.
+function decisionHTML(p,pr,open,done,updRow){
+  const review=open&&pr.review_comment;if(!review&&!updRow)return"";
+  return `<div class="panel" id="decide" style="margin-top:12px"><div class="pb"><b>Your decision</b>
+    ${review?`<p class="mut" style="margin:4px 0 8px">Nothing is sent to GitHub until you confirm.</p><div class="vact" style="margin-top:0">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
+    ${updRow?`<p class="mut" style="margin:10px 0 0">Before merging, bring the branch up to date.</p>${updRow}`:""}</div></div>`;
+}
 function prReviewHTML(it,p){
   const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
@@ -173,8 +180,6 @@ function prReviewHTML(it,p){
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
   h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
     <p style="margin-top:6px">${mdLite(pr.summary)}</p>
-    ${open&&pr.review_comment?`<div class="vact">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
-    ${updRow}
     ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
   ${labelsHTML("pr",p.number,pr,[])}
   ${checksHTML(pr,p.gate)}
@@ -182,7 +187,8 @@ function prReviewHTML(it,p){
   ${pr.review_comment?det("rc"+p.number,"Drafted review comment",`<p>${esc(pr.review_comment)}</p>`,false):""}
   ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
   ${(p.gate&&(p.gate.files_list||[]).length)?det("pf"+p.number,`Main files changed: ${pm(p.gate)} in ${p.gate.files} file${p.gate.files===1?"":"s"}`,`<ul class="fl">${p.gate.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></li>`).join("")}${p.gate.files>p.gate.files_list.length?`<li class="mut">and ${p.gate.files-p.gate.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${p.gate.excluded.tests} test lines, ${p.gate.excluded.docs} docs lines.</div>`,false):""}
-  ${r2?.meta?.session_id?chatHTML("pr",p.number,pr,r2.meta):""}${r2?.meta?costHTML(r2.meta):""}`;
+  ${r2?.meta?.session_id?chatHTML("pr",p.number,pr,r2.meta):""}${r2?.meta?costHTML(r2.meta):""}
+  ${decisionHTML(p,pr,open,done,updRow)}`;
   return h;
 }
 function prsHTML(it){

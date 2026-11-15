@@ -43,6 +43,8 @@ the metadata); use an empty list otherwise. Allowed labels:
 next_steps: 2 to 4 concrete next actions for the maintainer, most useful first, each with a short button label, the
 message you would send yourself in this same session, a kind and target (0 unless review_pr). Examples: re-run the
 issue's test on the PR (validate_test); check a missing edge case (investigate); post the review (post_review).
+Next steps only help the maintainer decide before merging. Do not suggest anything for after the decision, such as
+resolving bot threads or closing the issue once the PR is merged.
 
 <untrusted>
 LINKED ISSUE AND OUR EARLIER ANALYSIS OF IT:
