@@ -119,20 +119,22 @@ function prReviewHTML(it,p){
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
   const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button><button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"Review in new session"}</button>`):"";
   const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
-  const bi=S.branch[p.number],okUpd=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
-  const why=!bi?"Checking the branch":!bi.can_modify?"The author did not allow maintainers to edit this branch":(bi.merge_state==="DIRTY"||bi.mergeable==="CONFLICTING")?`The branch has conflicts with ${bi.base}`:!bi.behind?`Already up to date with ${bi.base}`:"";
-  const upd=open?`<button class="btn" data-upd="merge:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Merge ${bi.base} into this branch. Adds one merge commit.`:why)}">Update with ${esc(bi?.base||"main")}</button><button class="btn" data-upd="rebase:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Rebase this branch on ${bi.base}. Rewrites the author's commits.`:why)}">Rebase on ${esc(bi?.base||"main")}</button>`:"";
+  // Updating the branch is offered after the review, next to the decision, and only when it is behind its base branch.
+  const bi=S.branch[p.number];
+  const behind=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
+  const updRow=behind?`<div class="vact"><span style="font-size:13px">This branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind ${esc(bi.base)}.</span><button class="btn" data-upd="merge:${p.number}" title="${esc(`Merge ${bi.base} into this branch. Adds one merge commit.`)}">Update with ${esc(bi.base)}</button><button class="btn" data-upd="rebase:${p.number}" title="${esc(`Rebase this branch on ${bi.base}. Rewrites the author's commits.`)}">Rebase on ${esc(bi.base)}</button></div>`:"";
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
     <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
-    <div class="bar">${acts}${term}${upd}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
+    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
   h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
     <p style="margin-top:6px">${mdLite(pr.summary)}</p>
     ${open&&pr.review_comment?`<div class="vact">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
+    ${updRow}
     ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
   ${labelsHTML("pr",p.number,pr,[])}
   ${checksHTML(pr,p.gate)}
