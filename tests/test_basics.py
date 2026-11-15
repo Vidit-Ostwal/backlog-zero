@@ -227,5 +227,42 @@ class PlannerTests(unittest.TestCase):
         finally:
             store.PLANNER = old
 
+
+class RulesTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from triage import config
+        self.old = config.PROMPTS_DIR
+        config.PROMPTS_DIR = Path(tempfile.mkdtemp())
+        self.config = config
+
+    def tearDown(self):
+        self.config.PROMPTS_DIR = self.old
+
+    def test_add_swap_remove_and_both(self):
+        from triage import rules
+        self.assertEqual(rules.apply_rules([{"target": "both", "rule": "Check Windows paths."}]), 2)
+        self.assertEqual(rules.list_rules(), {"issue": ["Check Windows paths."], "pr": ["Check Windows paths."]})
+        self.assertEqual(rules.apply_rules([{"target": "pr", "rule": "Check Windows paths."}]), 0)      # no duplicates
+        rules.apply_rules([{"target": "pr", "rule": "Check Windows and macOS paths.", "replaces": "Check Windows paths."}])
+        self.assertEqual(rules.list_rules()["pr"], ["Check Windows and macOS paths."])
+        rules.remove_rule("pr", 0)
+        self.assertEqual(rules.list_rules()["pr"], [])
+        with self.assertRaises(ValueError):
+            rules.apply_rules([{"target": "nope", "rule": "x"}])
+
+    def test_rules_reach_the_prompt_before_untrusted_data_and_braces_survive(self):
+        from triage import prompts, rules
+        base = prompts.PROMPT_ISSUE.format(repo="o/r", number=1, head="h", limit=100, labels="", meta="M")
+        rules.apply_rules([{"target": "issue", "rule": "Return {json} when unsure."}])
+        out = prompts.PROMPT_ISSUE.format(repo="o/r", number=1, head="h", limit=100, labels="", meta="M")
+        self.assertIn("- Return {json} when unsure.", out)
+        self.assertLess(out.index("Maintainer rules"), out.index("<untrusted>"))
+        self.assertNotIn("Maintainer rules", base)
+        self.assertNotIn("Maintainer rules", prompts.PROMPT_PR.format(repo="o/r", number=1, head="h", base="b", gate="", rebase="", limit=100,
+                                                                       labels="", issue="", feedback="", meta="", diff="", preface="", head_note="",
+                                                                       trivial_hint=""))
+
 if __name__ == "__main__":
     unittest.main()

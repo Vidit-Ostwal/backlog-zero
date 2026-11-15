@@ -12,7 +12,7 @@ from .config import (APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GA
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, merge_pr, review_pr, update_pr_branch
-from . import ci
+from . import ci, rules
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
@@ -122,6 +122,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/planner":
                 repo, kind, q = self.params()
                 self.send_json({"entries": planner_list(repo)})
+            elif path == "/api/rules":
+                self.send_json(rules.list_rules())
+            elif path == "/api/rules-draft":
+                repo, kind, q = self.params()
+                key = key_for(repo, kind, int(q["number"]))
+                st = {n: (jobs.get(key + n) or {}).get("status") for n in ("__rules", "__rulesrev")}
+                self.send_json({"draft": rules.load_draft(key), "running": "running" in st.values() or "queued" in st.values()})
             elif path == "/api/actions":
                 repo, kind, q = self.params()
                 self.send_json(actions_list(repo))
@@ -191,6 +198,31 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route.startswith("/api/rules/"):
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                try:
+                    if route == "/api/rules/remove":
+                        rules.remove_rule(str(b.get("target")), int(b.get("index", -1)))
+                        return self.send_json(rules.list_rules())
+                    if not REPO_RE.match(b.get("repo", "")) or b.get("kind") not in ("pr", "issue") or int(b.get("number", 0)) <= 0:
+                        return self.send_json({"error": "bad request"}, 400)
+                    repo, kind, number = b["repo"], b["kind"], int(b["number"])
+                    if route == "/api/rules/suggest":
+                        rules.suggest_rules(repo, kind, number, str(b.get("ts") or ""))
+                    elif route == "/api/rules/review":
+                        rules.review_rules(repo, kind, number, b.get("items") or [])
+                    elif route == "/api/rules/apply":
+                        n = rules.apply_rules(b.get("items") or [])
+                        rules.discard_draft(key_for(repo, kind, number))
+                        notify("rules", f"Added {n} prompt rule{'s' if n != 1 else ''}", "They apply from the next run.", repo=repo)
+                        return self.send_json({"changed": n, "rules": rules.list_rules()})
+                    elif route == "/api/rules/discard":
+                        rules.discard_draft(key_for(repo, kind, number))
+                    else:
+                        return self.send_json({"error": "not found"}, 404)
+                    return self.send_json({"ok": True})
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
             if route == "/api/planner":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:

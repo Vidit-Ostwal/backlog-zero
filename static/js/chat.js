@@ -30,6 +30,7 @@ function chatHTML(kind,n,R,meta,tall){
     <button class="btn sm" data-chat-term="${kind}:${n}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button></div>
     <div class="ch-body" id="cb-${id}">${msgsHTML(kind,n)}</div>
     ${run?`<div id="chat-live-${id}"></div>`:""}
+    <div class="rules" id="rules-${id}">${rulesHTML(kind,n)}</div>
     <div class="ch-sugg">${sugg.map(([l,t])=>`<button class="nchip" data-sugg="${kind}:${n}" data-text="${esc(t)}" ${run?"disabled":""}><span>${esc(l)}</span></button>`).join("")}</div>
     <div class="ch-in"><textarea id="ci-${id}" rows="2" placeholder="Tell Claude what to do next. Enter sends, Shift+Enter adds a line.">${esc(S.draft[id]||"")}</textarea><button class="btn primary" data-send="${kind}:${n}" ${run?"disabled":""}>Send</button></div></div>`;
 }
@@ -39,7 +40,7 @@ function prChat(p,pr){
 }
 async function loadChat(kind,n){
   const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=${kind}&number=${n}`).catch(()=>null);
-  if(d){S.chat[kind+n]=d;drawChat(kind,n)}
+  if(d){S.chat[kind+n]=d;drawChat(kind,n);loadRules(kind,n)}
 }
 async function sendChat(kind,n,text){
   text=(text||"").trim();if(!text)return;

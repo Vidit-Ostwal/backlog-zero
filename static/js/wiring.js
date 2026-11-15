@@ -27,7 +27,7 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
+  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict],[data-rules],[data-rulesopen],[data-rulesrm]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
@@ -40,6 +40,9 @@ $("#detail").addEventListener("click",e=>{
   else if(d.ciauto!==undefined){toggleCIAuto()}
   else if(d.ci){loadCI(+d.ci);toast("Checking CI")}
   else if(d.decide){const a=d.decide.split(":");decide(a[0],+a[1])}
+  else if(d.rules){const a=d.rules.split(":");rulesAction(a[0],a[1],+a[2])}
+  else if(d.rulesopen){openRules()}
+  else if(d.rulesrm){const a=d.rulesrm.split(":");post("/api/rules/remove",{target:a[0],index:+a[1]}).then(l=>{S.ruleList=l;drawRulesSide();openRules()}).catch(e=>toast(e.message))}
   else if(d.closepr){closePr(+d.closepr)}
   else if(d.conflict){sendConflictNote(+d.conflict)}
   else if(d.addlabel){const a=d.addlabel.split(":");addLabel(a[0],+a[1],a.slice(2).join(":"))}
@@ -48,3 +51,5 @@ $("#detail").addEventListener("click",e=>{
 $("#detail").addEventListener("input",e=>{const t=e.target;if(t.matches("textarea[id^=ci-]"))S.draft[t.id.slice(3)]=t.value});
 $("#detail").addEventListener("keydown",e=>{const t=e.target;
   if(t.matches("textarea[id^=ci-]")&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();const m=t.id.slice(3).match(/^(issue|pr)(\d+)$/);sendChat(m[1],+m[2],t.value)}});
+
+$("#rmod").onclick=e=>{if(e.target.id==="rmod")$("#rmod").classList.remove("on")};

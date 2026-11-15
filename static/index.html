@@ -21,6 +21,8 @@
     <div class="queue" id="queue"></div>
     <div class="grp">Planned for later</div>
     <div class="queue" id="plSide"></div>
+    <div class="grp">Prompt rules</div>
+    <div class="queue" id="rlSide"></div>
     <div class="grp">Spend</div>
     <button class="spend" id="spend" title="Show usage details"><b id="spTot">$0.00</b><span id="spSub">No analyses yet</span></button>
     <div class="grp">Impact</div>
@@ -63,6 +65,7 @@
 <div class="modal" id="gmod"><div class="mbox" id="gbody"></div></div>
 <div class="modal" id="imod"><div class="mbox" id="ibody"></div></div>
 <div class="modal" id="umod"><div class="mbox" id="ubody"></div></div>
+<div class="modal" id="rmod"><div class="mbox" id="rbody"></div></div>
 <div class="toast" id="toast"></div>
 <button class="bell" id="bell" aria-label="Notifications" aria-haspopup="true" title="Notifications"><span id="bellic"></span><span class="nbadge" id="nbadge" hidden>0</span></button>
 <div class="npanel" id="npanel" role="dialog" aria-label="Notifications"><div class="nph"><b>Notifications</b><span class="sp"></span><button class="btn sm" id="nclear">Clear all</button></div><div class="nlist" id="nlist"></div></div>
@@ -84,6 +87,7 @@
 <script src="/static/js/notifications.js"></script>
 <script src="/static/js/usage.js"></script>
 <script src="/static/js/impact.js"></script>
+<script src="/static/js/rules.js"></script>
 <script src="/static/js/wiring.js"></script>
 <script src="/static/js/panes.js"></script>
 <script src="/static/js/init.js"></script>

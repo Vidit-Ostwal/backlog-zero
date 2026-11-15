@@ -12,3 +12,6 @@ the next run uses it without restarting the server. See `docs/PROMPTS.md` for wh
 | `pr_same_session.md` | Added in front of the PR prompt when the review continues the issue's session |
 | `refresh.md` | "Update your report" after a conversation |
 | `chat.md` | Wraps a message typed into the chat |
+| `rules_suggest.md` | A fresh session reads a chat and proposes general rules for future runs |
+| `rules_review.md` | A fresh session checks those rules against the prompts: covered, conflicting, too specific, or new |
+| `rules_issue.md`, `rules_pr.md` | Maintainer rules added from chats, one `- rule` per line. Not in the repository until you add one. Placed in the issue and PR prompts before the untrusted data |

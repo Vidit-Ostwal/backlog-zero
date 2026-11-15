@@ -103,3 +103,12 @@ body.dragging{cursor:col-resize;user-select:none}
 .bplot{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.bseg{border-radius:3px}.bseg+.bseg{margin-top:1px}
 .blab{font-size:11px;color:var(--mute);text-align:center;margin-top:4px}
 button.qi{width:100%;border:0;text-align:left;cursor:pointer;font:inherit;font-size:13px}button.qi:hover{background:var(--accentbg)}
+/* rules from a chat */
+.rules:empty{display:none}.rules{padding:10px 14px 0}
+.rbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--canvas);font-size:13px}
+.rbox.col{flex-direction:column;align-items:stretch;gap:8px}.rbox.bad{background:var(--badbg);color:var(--bad);border-color:transparent}.rbox.done{background:var(--mergebg);color:var(--merge);border-color:transparent}
+.rbox .sp{flex:1}.rcand{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--line2)}
+.rtick{padding-top:6px}.rbody{display:flex;flex-direction:column;gap:6px;min-width:0}.rbody textarea{font-size:13px}
+.rmeta{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.rmeta select{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:2px 6px}
+.rv2{display:flex;gap:8px;align-items:center}.rq{font-size:12.5px;color:var(--ink2);border-left:2px solid var(--line);padding-left:8px}
+.rrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line2)}

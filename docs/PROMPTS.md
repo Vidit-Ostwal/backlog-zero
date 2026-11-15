@@ -15,6 +15,17 @@ Claude is only ever told what is in `prompts/`. Nothing about its instructions i
 
 The issue prompt is `common.md` + `issue.md`. The PR prompt is `common.md` + `pr.md`.
 
+## Rules added from chats
+
+After a chat, the app offers to turn what you had to ask for into a rule. **Suggest a rule** starts a fresh Claude session
+(`rules_suggest.md`) that reads only that chat and proposes up to three general rules. You edit and confirm them, then
+**Check these rules** starts another fresh session (`rules_review.md`) that gets the full current prompts and your
+existing rules and decides for each: new, a refinement of one of your rules, or skip (already covered, conflicting, too
+specific). You add the ones that pass. They are stored one per line in `rules_issue.md` and `rules_pr.md` (in
+`TRIAGE_PROMPTS_DIR` if you set it) and inserted into the issue and PR prompts before the untrusted data. The prompt
+files you maintain by hand are never edited, and the sidebar lists every rule with a Remove button. Braces in a rule are
+escaped for you.
+
 ## Placeholders
 
 Prompts are filled with Python's `str.format`, so `{name}` is replaced by a value. **A literal brace must be written

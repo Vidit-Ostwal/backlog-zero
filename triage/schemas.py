@@ -120,3 +120,21 @@ ISSUE_SCHEMA = {
         "suggested_labels": LABELS_SCHEMA,
     },
 }
+
+
+_TARGET = {"enum": ["issue", "pr", "both"]}
+
+RULES_SUGGEST_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["rules"],
+    "properties": {"rules": {"type": "array", "maxItems": 3, "items": {
+        "type": "object", "additionalProperties": False, "required": ["rule", "why", "target"],
+        "properties": {"rule": _t("One general imperative rule, max 25 words"), "why": _t("Max 20 words: what the maintainer had to ask"),
+                       "target": _TARGET}}}}}
+
+RULES_REVIEW_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["results"],
+    "properties": {"results": {"type": "array", "maxItems": 3, "items": {
+        "type": "object", "additionalProperties": False, "required": ["rule", "target", "verdict", "final_rule", "replaces", "quote", "reason"],
+        "properties": {"rule": _t("The candidate rule, as given"), "target": _TARGET, "verdict": {"enum": ["add", "merge", "skip"]},
+                       "final_rule": _t("The wording to store (empty for skip)"), "replaces": _t("Exact text of the maintainer rule it replaces (merge only, else empty)"),
+                       "quote": _t("The existing line that overlaps or conflicts, else empty"), "reason": _t("One short sentence for the maintainer")}}}}}
