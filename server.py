@@ -1372,6 +1372,7 @@ def chat_run(repo, kind, number, message, ts=None):
     """One chat turn in the analysis's own Claude session, with live progress in a job."""
     key = key_for(repo, kind, number)
     job = new_job(key + "__chat")
+    job.update(kind=kind, number=number, chat=True)
     job["_dirs"] = wts = []
     with sem:
         job.update(status="running", started=time.time())
@@ -1456,6 +1457,7 @@ def refresh_report(repo, kind, number, ts=None):
     """Ask the same session to rewrite its structured report after the conversation, and save it as a new run."""
     key = key_for(repo, kind, number)
     job = new_job(key)
+    job.update(kind=kind, number=number)
     job["_dirs"] = wts = []
     with sem:
         job.update(status="running", started=time.time())
@@ -1618,6 +1620,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
     key = key_for(repo, kind, number)
     mode = "resume" if sid_resume else "new"
     job = new_job(key)
+    job.update(kind=kind, number=number, issue=parent)
     clone, wts = None, []
     job["_dirs"] = wts
 
@@ -1683,6 +1686,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                                           labels=label_help(repo),
                                           issue=json.dumps(ctx, indent=1)[:12000] if ctx else "No linked issue was found.")
                 parent = (ctx or {}).get("issue_number") or parent
+                job["issue"] = parent
                 sha, schema = meta.get("headRefOid"), PR_SCHEMA
             else:
                 meta = json.loads(run(["gh", "issue", "view", str(number), "-R", repo, "--json",
@@ -1812,7 +1816,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(list_items(repo, kind, q.get("after") or None, q.get("q", ""), q.get("sort", "created"),
                                           q.get("draft", ""), q.get("ci", ""), q.get("review", ""), q.get("linked", "")))
             elif path == "/api/jobs":
-                self.send_json({k: {kk: v[kk] for kk in v if kk != "events" and not kk.startswith("_")} | {"last": (v["events"][-1]["text"] if v["events"] else "")}
+                def _issue_of(k, v):
+                    if v.get("kind") != "pr" or v.get("issue"):
+                        return v.get("issue")
+                    m = re.match(r"^(.+?__.+?)__pr(\d+)", k)
+                    rep = load_report(f"{m.group(1)}__pr{m.group(2)}") if m else None
+                    return ((rep or {}).get("meta") or {}).get("parent_issue")
+                self.send_json({k: {kk: v[kk] for kk in v if kk != "events" and not kk.startswith("_")}
+                                | {"last": (v["events"][-1]["text"] if v["events"] else ""), "issue": _issue_of(k, v)}
                                 for k, v in list(jobs.items())})
             elif path == "/api/gate":
                 repo, kind, q = self.params()
