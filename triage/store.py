@@ -83,7 +83,7 @@ def set_auto_ci(repo, on):
 
 # The planner: issues the user set aside by hand. Kept only on this machine; nothing is written to GitHub.
 PLANNER = DATA / "planner.json"
-PLAN_TAGS = {"no_action": "Requires no action", "later": "Revisit later"}
+PLAN_TAGS = {"no_action": "Requires no action", "later": "Planned for later"}
 
 
 def _planner_all():

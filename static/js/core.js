@@ -23,7 +23,7 @@ const VI={merge:"check",needs_changes:"alert",needs_human:"flag",close:"x",needs
 const VCLS={needs_human:"vd-human",close:"vd-close",needs_info:"vd-info"};
 const day=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
 const VIEWS=[{id:"all",label:"All open issues",q:"",sort:"created"}];   // one view: narrow it with the search box and the sort menu
-const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},ci:{},ciAuto:{},ciTimer:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},mode:"issues",plan:{},branch:{},uOff:0,pin:false,loading:false,seq:0,view:VIEWS[0]};
+const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},ci:{},ciAuto:{},ciTimer:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},mode:"issues",plan:{},planTag:"",branch:{},uOff:0,pin:false,loading:false,seq:0,view:VIEWS[0]};
 let CFG={project_name:"this project"};   // filled from /api/config before the first render
 const repo=()=>$("#repo").value.trim();
 const jk=(kind,n)=>`${repo().replace("/","__")}__${kind}${n}`;

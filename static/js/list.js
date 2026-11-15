@@ -6,7 +6,7 @@ function query(){
   if(v.linked)p.set("linked",v.linked);
   const c=S.cursors[S.page];if(c)p.set("after",c);return p}
 const planOf=()=>S.plan[repo()]||{};
-async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||""}
+async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||"";drawPlanSide()}
 async function load(reset){
   if(S.mode==="planner")return showPlanner();
   if(reset){S.cursors=[null];S.page=0}
@@ -33,7 +33,7 @@ function syncPager(){
   $("#pinfo").textContent=S.items.length?`${a} to ${b} of ${S.total.toLocaleString()}`:"";
   const pl=S.mode==="planner";$(".listpane").classList.toggle("planner",pl);
   $("#tabIssues").setAttribute("aria-selected",!pl);$("#tabPlanner").setAttribute("aria-selected",pl);
-  $("#vtitle").textContent=pl?"Planner":S.pin?"Opened from the usage list":S.view.label;$("#vcount").textContent=pl?`${S.items.length} set aside`:S.pin||(S.loading&&!S.total)?"":`${S.total.toLocaleString()} open`;
+  $("#vtitle").textContent=pl?(S.planTag?PLAN_TAG[S.planTag]:"Planned for later"):S.pin?"Opened from the usage list":S.view.label;$("#vcount").textContent=pl?`${S.items.length} set aside`:S.pin||(S.loading&&!S.total)?"":`${S.total.toLocaleString()} open`;
   const todo=S.items.filter(i=>!i.verdict&&!busy("issue",i.number)).length;
   $("#batch").innerHTML=`${ic("play",14)}Analyze page`;$("#batch").disabled=S.loading||!todo;$("#batch").title=todo?`${todo} not analyzed yet`:"Everything on this page is analyzed";
 }
@@ -47,7 +47,7 @@ function prSummary(rel){
   return `<span class="${cls}">${ic("pr",14)}${bits}</span>`}
 function renderList(){
   const el=$("#items");
-  if(!S.items.length&&S.mode==="planner"){el.innerHTML=`<div class="empty"><b>Nothing set aside</b>Open an issue and choose <b>Set aside</b> to park it here. It leaves your issue list until you move it back.</div>`;syncPager();queue();return}
+  if(!S.items.length&&S.mode==="planner"){el.innerHTML=`<div class="empty"><b>Nothing here yet</b>Open an issue and choose <b>Set aside</b> to park it. It leaves your issue list until you move it back.</div>`;syncPager();queue();return}
   if(!S.items.length){el.innerHTML=`<div class="empty"><b>No issues here</b>Nothing matches this view and search. <button class="btn sm" id="clr" style="margin-top:10px">Clear search</button></div>`;
     $("#clr").onclick=()=>{$("#q").value="";load(true)};syncPager();queue();return}
   el.innerHTML=(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{

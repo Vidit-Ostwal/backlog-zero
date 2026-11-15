@@ -3,7 +3,8 @@
 $("#repo").onchange=()=>{S.reports={};loadActions();loadSync();load(true)};
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
-$("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner").onclick=()=>{if(S.mode!=="planner")showPlanner()};
+$("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner").onclick=()=>{if(S.mode!=="planner"||S.planTag)showPlanner("")};
+$("#plSide").addEventListener("click",e=>{const b=e.target.closest("[data-pltag]");if(b){$(".app").classList.remove("drawer");showPlanner(b.dataset.pltag)}});
 $("#next").onclick=()=>go(1);$("#prev").onclick=()=>go(-1);
 $("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
 $("#items").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.classList.contains("item"))select(+e.target.dataset.x)});

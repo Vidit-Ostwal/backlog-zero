@@ -19,6 +19,8 @@
     <label class="repo"><span class="sr">Repository</span><span id="repoic"></span><input id="repo" placeholder="owner/repo" spellcheck="false"></label>
     <div class="grp">Analysis queue</div>
     <div class="queue" id="queue"></div>
+    <div class="grp">Planned for later</div>
+    <div class="queue" id="plSide"></div>
     <div class="grp">Spend</div>
     <button class="spend" id="spend" title="Show usage details"><b id="spTot">$0.00</b><span id="spSub">No analyses yet</span></button>
     <div class="grp">Impact</div>
@@ -39,7 +41,7 @@
   <section class="listpane">
     <div class="lh">
       <div class="ltitle"><button class="iconb" id="tside" title="Show or hide the sidebar" aria-label="Show or hide the sidebar"></button><h1 id="vtitle">All open issues</h1><span id="vcount"></span></div>
-      <div class="tabs ltabs" role="tablist"><button class="tab" role="tab" id="tabIssues" aria-selected="true">Issues</button><button class="tab" role="tab" id="tabPlanner" aria-selected="false" title="Issues you set aside by hand">Planner<span class="ct" id="plCount"></span></button></div>
+      <div class="tabs ltabs" role="tablist"><button class="tab" role="tab" id="tabIssues" aria-selected="true">Issues</button><button class="tab" role="tab" id="tabPlanner" aria-selected="false" title="Issues you set aside by hand">Planned for later<span class="ct" id="plCount"></span></button></div>
       <label class="search"><span id="seic"></span><span class="sr">Search issues</span><input id="q" type="search" placeholder="Search issues" autocomplete="off"><kbd>/</kbd></label>
       <div class="lrow">
         <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option></select>
