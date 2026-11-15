@@ -245,14 +245,16 @@ def pr_states(repo, numbers):
 def pr_branch_info(repo, number):
     d = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json",
                         "mergeStateStatus,mergeable,maintainerCanModify,isCrossRepository,baseRefName,headRefOid,state"], timeout=60).stdout)
-    behind = None
-    p = run(["gh", "api", f"repos/{repo}/compare/{d['baseRefName']}...{d['headRefOid']}", "--jq", ".behind_by"], check=False, timeout=60)
+    behind, base_sha = None, None
+    p = run(["gh", "api", f"repos/{repo}/compare/{d['baseRefName']}...{d['headRefOid']}", "--jq",
+             "{behind: .behind_by, base_sha: .base_commit.sha}"], check=False, timeout=60)
     try:
-        behind = int(p.stdout.strip())
-    except ValueError:
+        c = json.loads(p.stdout)
+        behind, base_sha = int(c["behind"]), c["base_sha"]      # base_sha: the tip of the base branch right now
+    except (ValueError, KeyError, TypeError):
         pass
     return {"state": d["state"], "merge_state": d["mergeStateStatus"], "mergeable": d["mergeable"], "base": d["baseRefName"],
-            "head": d["headRefOid"], "behind": behind, "fork": d["isCrossRepository"],
+            "head": d["headRefOid"], "base_sha": base_sha, "behind": behind, "fork": d["isCrossRepository"],
             "can_modify": bool(d["maintainerCanModify"]) or not d["isCrossRepository"]}
 
 

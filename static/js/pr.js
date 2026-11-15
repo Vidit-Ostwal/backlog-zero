@@ -57,6 +57,27 @@ function latestHTML(p,r2){
   const reviewed=r2?.meta?.head_sha&&p.head&&r2.meta.head_sha===p.head;
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">Latest commit <code>${esc(c.sha)}</code> ${esc(c.subject)}, ${esc(c.author||"unknown")}, ${ago(c.date)} ago${reviewed?" (this is the commit that was reviewed)":""}</div>`;
 }
+/* A review compares two commits: the PR's head and the tip of its base branch. Show which, and warn when either has moved. */
+function commitChanges(p,r2){
+  const m=r2?.meta,b=S.branch[p.number];if(!m||!b)return null;
+  const rv={head:m.head_sha||"",base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||b.base};
+  const prMoved=!!(rv.head&&b.head&&rv.head!==b.head),baseMoved=!!(rv.base&&b.base_sha&&b.base_sha.slice(0,9)!==rv.base.slice(0,9));
+  return {rv,cur:b,prMoved,baseMoved};
+}
+function comparedHTML(p,r2){
+  const c=commitChanges(p,r2),m=r2?.meta;if(!m?.head_sha)return"";
+  const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
+  return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
+}
+function changedBanner(p,r2){
+  const c=commitChanges(p,r2);if(!c||(!c.prMoved&&!c.baseMoved)||p.state!=="OPEN"||busy("pr",p.number))return"";
+  const parts=[];
+  if(c.prMoved)parts.push(`The PR has new commits (reviewed <code>${esc(c.rv.head.slice(0,9))}</code>, now <code>${esc(c.cur.head.slice(0,9))}</code>).`);
+  if(c.baseMoved)parts.push(`${esc(c.cur.base)} has moved (reviewed <code>${esc(c.rv.base)}</code>, now <code>${esc(c.cur.base_sha.slice(0,9))}</code>).`);
+  const hasSess=!!S.reports["issue"+S.items[S.sel]?.number]?.meta?.session_id;
+  return `<div class="oldban" style="margin-top:12px"><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
+    <div class="vact"><button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Continue the issue's Claude session":"Analyze the issue first"}">Re-run in issue session</button><button class="btn" data-pr="${p.number}">Re-run in new session</button></div></div></div>`;
+}
 function rebaseBanner(p,r2){   // what the app did before the review: the branch state against the latest base branch
   const r=r2?.meta?.rebase;if(!r)return"";
   if(r.status==="conflict")return `<div class="oldban" style="margin-top:12px"><div><b>Merge conflict with ${esc(r.base)}.</b> The branch could not be rebased onto the latest ${esc(r.base)} (${esc(r.base_sha)}), so it was reviewed as submitted. Conflicting files: ${r.files.map(f=>`<code>${esc(f)}</code>`).join(", ")}.
@@ -126,9 +147,9 @@ function prReviewHTML(it,p){
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}</div>
     <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
-  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
   h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
