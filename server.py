@@ -28,6 +28,9 @@ MODEL = os.environ.get("TRIAGE_MODEL", "")  # empty = claude CLI default
 BUDGET = os.environ.get("TRIAGE_BUDGET_USD", "3")
 PARALLEL = int(os.environ.get("TRIAGE_PARALLEL", "2"))
 TIMEOUT = 25 * 60
+# Labels Claude may suggest (the app offers an "Add label" button; it never applies one by itself). Override with
+# TRIAGE_SUGGEST_LABELS="label-a,label-b". Descriptions come from the repository's own labels.
+SUGGEST_LABELS = [x.strip() for x in os.environ.get("TRIAGE_SUGGEST_LABELS", "crewai-community,vendor-pitch").split(",") if x.strip()]
 GATE_LIMIT = int(os.environ.get("TRIAGE_MAX_LINES", "100"))  # a fix must change fewer lines than this
 
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
@@ -46,11 +49,14 @@ NEXT_STEPS = {"type": "array", "maxItems": 4, "items": {
                    "message": _t("What to do, written as an instruction to yourself in this same session"),
                    "kind": {"enum": ["review_pr", "validate_test", "investigate", "close", "reply", "post_review", "other"]},
                    "target": {"type": "integer", "description": "PR number for review_pr, otherwise 0"}}}}
+LABELS_SCHEMA = {"type": "array", "maxItems": 3, "items": {
+    "type": "object", "additionalProperties": False, "required": ["label", "reason"],
+    "properties": {"label": {"enum": SUGGEST_LABELS}, "reason": _t("One sentence: why this label applies")}}}
 PR_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["summary", "root_cause", "reproduced", "repro_details", "tests", "changes", "impact",
                  "risks", "verdict", "verdict_reason", "confidence", "route_to", "minimal", "solves_issue", "issue_test",
-                 "test_review", "review_action", "review_comment", "next_steps", "prior_feedback"],
+                 "test_review", "review_action", "review_comment", "next_steps", "prior_feedback", "suggested_labels"],
     "properties": {
         "summary": _t("Max 2 sentences: what the PR does"),
         "root_cause": _t("Max 2 sentences: the root cause the PR addresses"),
@@ -67,6 +73,7 @@ PR_SCHEMA = {
         "confidence": {"enum": ["low", "medium", "high"]},
         "route_to": _t("Area / person best placed to review"),
         "next_steps": NEXT_STEPS,
+        "suggested_labels": LABELS_SCHEMA,
         "prior_feedback": {"type": "object", "additionalProperties": False, "required": ["summary", "unaddressed"],
                            "properties": {"summary": _t("Max 2 sentences on what reviewers already said, or empty if nothing"),
                                           "unaddressed": {"type": "array", "maxItems": 4,
@@ -98,7 +105,7 @@ ISSUE_SCHEMA = {
     "required": ["tldr", "type", "area", "versions", "severity", "impact", "workaround", "reproduced",
                  "repro_details", "failing_test", "already_fixed", "duplicate_of", "root_cause", "fix_size",
                  "fix_locations", "approach", "risks", "good_first_issue", "related_prs", "verdict",
-                 "verdict_reason", "confidence", "priority", "owner", "reply_draft", "relevance", "close_reason", "next_steps"],
+                 "verdict_reason", "confidence", "priority", "owner", "reply_draft", "relevance", "close_reason", "next_steps", "suggested_labels"],
     "properties": {
         "tldr": _t("One sentence, max 25 words: what the issue is, in plain words"),
         "type": {"enum": ["bug", "feature", "question", "docs", "duplicate", "invalid"]},
@@ -135,6 +142,7 @@ ISSUE_SCHEMA = {
                                      "note": _t("One sentence: why this is or is not about the project")}},
         "close_reason": {"enum": ["not_planned", "duplicate", "completed", "none"]},
         "next_steps": NEXT_STEPS,
+        "suggested_labels": LABELS_SCHEMA,
     },
 }
 
@@ -293,6 +301,44 @@ SORTS = {"updated": "sort:updated-desc", "created": "sort:created-desc", "oldest
 CI_MAP = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "pending", "EXPECTED": "pending"}
 
 
+def _item_from_node(n, repo, kind):
+    it = {"number": n["number"], "title": n["title"], "url": n["url"], "createdAt": n["createdAt"],
+          "updatedAt": n["updatedAt"], "author": (n.get("author") or {}).get("login", "ghost"),
+          "labels": [l["name"] for l in n["labels"]["nodes"]]}
+    if kind == "pr":
+        roll = ((n["commits"]["nodes"] or [{}])[0].get("commit") or {}).get("statusCheckRollup")
+        it.update(isDraft=n["isDraft"], additions=n["additions"], deletions=n["deletions"],
+                  changedFiles=n["changedFiles"], reviewDecision=n["reviewDecision"],
+                  ci=CI_MAP.get((roll or {}).get("state"), "none"))
+    else:
+        it["comments"] = n["comments"]["totalCount"]
+        it["reactions"] = n["reactions"]["totalCount"]
+        it["related"] = parse_related(n, repo)
+    rep = load_report(key_for(repo, kind, it["number"]))
+    it["verdict"] = rep["report"]["verdict"] if rep else None
+    it["brief"] = ({**{k: rep["report"][k] for k in ("priority", "severity", "fix_size", "type", "reproduced")
+                       if k in rep["report"]},
+                    **({"relevance": rep["report"]["relevance"]["verdict"]} if rep["report"].get("relevance") else {})}
+                   if rep else None)
+    return it
+
+
+ONE_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){number title url state createdAt "
+         "updatedAt author{login} labels(first:6){nodes{name}} comments{totalCount} reactions{totalCount} " + ISSUE_RELATED + "}}}" + PRF)
+
+
+def get_issue(repo, number):
+    """A single issue in the same shape as a list item (works for closed issues too)."""
+    owner, name = repo.split("/")
+    cmd = ["gh", "api", "graphql", "-f", f"query={ONE_Q}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={number}"]
+    d = json.loads(run(cmd, timeout=60).stdout)["data"]["repository"]["issue"]
+    if not d:
+        raise ValueError(f"Issue #{number} was not found.")
+    it = _item_from_node(d, repo, "issue")
+    it["state"] = d["state"]
+    return it
+
+
 def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", review="", linked=""):
     """One page (25) of open PRs/issues using GraphQL search with a cursor."""
     parts = [f"repo:{repo}", "is:pr" if kind == "pr" else "is:issue", "is:open", SORTS.get(sort, SORTS["updated"])]
@@ -319,29 +365,7 @@ def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", re
             if attempt == 2 or "HTTP 50" not in str(e):
                 raise
             time.sleep(1.5 * (attempt + 1))
-    items = []
-    for n in res["nodes"]:
-        if not n:
-            continue
-        it = {"number": n["number"], "title": n["title"], "url": n["url"], "createdAt": n["createdAt"],
-              "updatedAt": n["updatedAt"], "author": (n.get("author") or {}).get("login", "ghost"),
-              "labels": [l["name"] for l in n["labels"]["nodes"]]}
-        if kind == "pr":
-            roll = ((n["commits"]["nodes"] or [{}])[0].get("commit") or {}).get("statusCheckRollup")
-            it.update(isDraft=n["isDraft"], additions=n["additions"], deletions=n["deletions"],
-                      changedFiles=n["changedFiles"], reviewDecision=n["reviewDecision"],
-                      ci=CI_MAP.get((roll or {}).get("state"), "none"))
-        else:
-            it["comments"] = n["comments"]["totalCount"]
-            it["reactions"] = n["reactions"]["totalCount"]
-            it["related"] = parse_related(n, repo)
-        rep = load_report(key_for(repo, kind, it["number"]))
-        it["verdict"] = rep["report"]["verdict"] if rep else None
-        it["brief"] = ({**{k: rep["report"][k] for k in ("priority", "severity", "fix_size", "type", "reproduced")
-                           if k in rep["report"]},
-                        **({"relevance": rep["report"]["relevance"]["verdict"]} if rep["report"].get("relevance") else {})}
-                       if rep else None)
-        items.append(it)
+    items = [_item_from_node(n, repo, kind) for n in res["nodes"] if n]
     return {"items": items, "total": res["issueCount"], "hasNext": res["pageInfo"]["hasNextPage"],
             "endCursor": res["pageInfo"]["endCursor"], "pageSize": PAGE_SIZE}
 
@@ -524,6 +548,10 @@ verdict: merge = passes the size gate, minimal enough, solves the issue, the iss
 sufficient or only minor gaps (a PR that FAILS the size gate must never be `merge`); needs_changes = specific fixable problems (not minimal, partial fix, weak tests); needs_human = needs a
 maintainer judgement; close = superseded/invalid/duplicate; needs_info = cannot judge.
 
+suggested_labels is a SUGGESTED ACTION for the maintainer (the app shows an "Add label" button and never applies a
+label by itself). Suggest a label only when it clearly applies and the item does not already have it (its labels are in
+the metadata); use an empty list otherwise. Allowed labels:
+{labels}
 next_steps: 2 to 4 concrete next actions for the maintainer, most useful first, each with a short button label, the
 message you would send yourself in this same session, a kind and target (0 unless review_pr). Examples: re-run the
 issue's test on the PR (validate_test); check a missing edge case (investigate); post the review (post_review).
@@ -598,6 +626,10 @@ verdict (issues): merge = an open related PR already fixes it, looks ready and p
 {limit} changed lines outside tests/docs); needs_changes = a related PR exists
 but is flawed or incomplete; needs_human = valid and no adequate fix yet; needs_info = cannot reproduce / missing
 details; close = invalid, duplicate or already fixed.
+suggested_labels is a SUGGESTED ACTION for the maintainer (the app shows an "Add label" button and never applies a
+label by itself). Suggest a label only when it clearly applies and the item does not already have it (its labels are in
+the metadata); use an empty list otherwise. Allowed labels:
+{labels}
 next_steps: 2 to 4 concrete next actions for the maintainer, most useful first. Each has a short button label, the
 message you would send yourself in this same session to do it, a kind, and target (a PR number for review_pr, else 0).
 Examples: review related PR #N in this session (review_pr); check the failing test is valid (validate_test); run a
@@ -622,7 +654,18 @@ def record_usage(entry):
         f.write(json.dumps(entry) + "\n")
 
 
-def usage_summary():
+def _usage_page(rows):
+    """Add a short description and the parent issue to each usage row, so the UI can show it and link to it."""
+    out = []
+    for r in rows:
+        rep = load_report(r.get("key", "")) or {}
+        R, meta = rep.get("report") or {}, rep.get("meta") or {}
+        label = (R.get("tldr") or R.get("summary") or "")[:110]
+        out.append({**r, "label": label, "parent": meta.get("parent_issue") if r.get("kind") == "pr" else None})
+    return out
+
+
+def usage_summary(offset=0, limit=15):
     rows = []
     if LEDGER.exists():
         for line in LEDGER.read_text().splitlines():
@@ -642,7 +685,8 @@ def usage_summary():
         b["cost"] += r.get("cost") or 0
     return {"runs": len(rows), "cost": sum(r.get("cost") or 0 for r in rows), "tokens": tot,
             "cost_24h": sum(r.get("cost") or 0 for r in rows if r.get("epoch", 0) > day_ago),
-            "by_kind": by, "recent": rows[-40:][::-1]}
+            "by_kind": by, "recent": _usage_page(rows[::-1][offset:offset + limit]), "total_rows": len(rows),
+            "offset": offset, "limit": limit}
 
 
 def history_list(key):
@@ -879,9 +923,11 @@ def audit(entry):
     ok_text = {"close": f"Closed issue #{n} as {str(entry.get('reason', '')).replace('_', ' ')}", "approve": f"Approved PR #{n}",
                "comment": f"Commented on PR #{n}", "request_changes": f"Requested changes on PR #{n}",
                "approve_workflows": f"Approved {len(entry.get('runs') or [])} workflow runs for PR #{n}",
-               "update_branch": f"Updated the branch of PR #{n} ({'rebased on' if entry.get('method') == 'rebase' else 'merged'} {entry.get('base', 'main')})"}.get(a, f"{a} on #{n}")
+               "update_branch": f"Updated the branch of PR #{n} ({'rebased on' if entry.get('method') == 'rebase' else 'merged'} {entry.get('base', 'main')})",
+               "label": f"Added {', '.join(entry.get('labels') or [])} to {'issue' if isissue else 'PR'} #{n}"}.get(a, f"{a} on #{n}")
     err_text = {"close": f"Could not close issue #{n}", "approve_workflows": f"Could not approve the workflows of PR #{n}",
-                "update_branch": f"Could not update the branch of PR #{n}"}.get(
+                "update_branch": f"Could not update the branch of PR #{n}",
+                "label": f"Could not add the label to {'issue' if isissue else 'PR'} #{n}"}.get(
         a, f"Could not post the review on PR #{n}")
     notify("action", ok_text if ok else err_text, (entry.get("body") or "")[:140] if ok else entry.get("error", ""),
            "ok" if ok else "error", repo=repo, issue=n if isissue else None, pr=None if isissue else n)
@@ -896,7 +942,7 @@ def actions_list(repo):
             except ValueError:
                 continue
             if a.get("repo") == repo and a.get("ok"):
-                out.append({k: a.get(k) for k in ("ts", "kind", "number", "action", "reason")})
+                out.append({k: a.get(k) for k in ("ts", "kind", "number", "action", "reason", "labels")})
     return out
 
 
@@ -996,6 +1042,47 @@ def enforce_feedback(report, fb, job):
         if report.get("review_action") == "approve":
             report["review_action"] = "comment"
         log(job, "step", "Verdict lowered from merge to needs_human: changes requested by a reviewer are still open")
+
+
+_label_cache: dict = {}
+
+
+def repo_labels(repo):
+    """{name: description} of the repository's labels (cached for 10 minutes)."""
+    c = _label_cache.get(repo)
+    if not c or time.time() - c[0] > 600:
+        try:
+            d = json.loads(run(["gh", "label", "list", "-R", repo, "--limit", "200", "--json", "name,description"], timeout=60).stdout)
+            c = (time.time(), {x["name"]: x["description"] for x in d})
+        except Exception:  # noqa: BLE001
+            c = (time.time(), {})
+        _label_cache[repo] = c
+    return c[1]
+
+
+def label_help(repo):
+    labels = repo_labels(repo)
+    return "\n".join(f"- {l}: {labels.get(l) or 'no description'}" for l in SUGGEST_LABELS)
+
+
+def add_labels(repo, kind, number, labels):
+    labels = [l for l in dict.fromkeys(labels) if l in SUGGEST_LABELS]
+    if not labels:
+        raise ValueError("Pick one of the suggested labels.")
+    known = repo_labels(repo)
+    missing = [l for l in labels if known and l not in known]
+    if missing:
+        raise ValueError(f"The label {missing[0]} does not exist in {repo}. Create it on GitHub first.")
+    cmd = ["gh", "issue" if kind == "issue" else "pr", "edit", str(number), "-R", repo]
+    for l in labels:
+        cmd += ["--add-label", l]
+    entry = {"repo": repo, "kind": kind, "number": number, "action": "label", "labels": labels, "user": github_user()}
+    try:
+        run(cmd, timeout=60)
+    except Exception as e:  # noqa: BLE001
+        audit({**entry, "ok": False, "error": str(e)[:300]})
+        raise
+    audit({**entry, "ok": True})
 
 
 def pr_states(repo, numbers):
@@ -1474,6 +1561,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 prompt = PROMPT_PR.format(repo=repo, number=number, head=head_dir, base=base_dir, preface=preface,
                                           head_note=head_note, meta=json.dumps(meta, indent=1)[:20000], diff=diff,
                                           gate="Size gate (computed by the app, not by you): " + gate_text(gate), feedback=feedback_for_prompt(fb),
+                                          labels=label_help(repo),
                                           issue=json.dumps(ctx, indent=1)[:12000] if ctx else "No linked issue was found.")
                 parent = (ctx or {}).get("issue_number") or parent
                 sha, schema = meta.get("headRefOid"), PR_SCHEMA
@@ -1499,7 +1587,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 log(job, "step", "Checking out the default branch")
                 add_worktree(clone, repo, head_dir, "origin/HEAD")
                 wts.append(head_dir)
-                prompt = PROMPT_ISSUE.format(repo=repo, number=number, head=head_dir, limit=GATE_LIMIT,
+                prompt = PROMPT_ISSUE.format(repo=repo, number=number, head=head_dir, limit=GATE_LIMIT, labels=label_help(repo),
                                              meta=json.dumps(meta, indent=1)[:20000])
                 sha, extra, schema = None, [], ISSUE_SCHEMA
 
@@ -1644,7 +1732,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/storage":
                 self.send_json(storage_report())
             elif path == "/api/usage":
-                self.send_json(usage_summary())
+                q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                self.send_json(usage_summary(max(0, int(q.get("offset", 0))), min(50, max(1, int(q.get("limit", 15))))))
+            elif path == "/api/issue":
+                repo, kind, q = self.params()
+                self.send_json(get_issue(repo, int(q["number"])))
             elif path == "/api/job":
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 j = jobs.get(q.get("key", ""))
@@ -1703,6 +1795,17 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route == "/api/github/label":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")) or b.get("kind") not in ("pr", "issue") or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                try:
+                    add_labels(b["repo"], b["kind"], int(b["number"]), [str(x) for x in b.get("labels", [])])
+                    return self.send_json({"ok": True})
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
             if route == "/api/github/update-branch":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
