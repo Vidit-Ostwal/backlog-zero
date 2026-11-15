@@ -12,13 +12,20 @@ const tile=(title,pills,body)=>`<div class="ck"><div class="ckh"><span class="ck
 // CI on the PR's current commit: green, failing, still running, or not run because the workflows wait for approval.
 const CI_T={success:["Green","ok","check"],failure:["Failing","bad","x"],pending:["Running","warn","alert"],waiting:["Waiting for approval","warn","alert"],none:["No checks","mute","minus"]};
 const ciBdg=c=>c?bdg(...(c.state==="success"?[`CI green, ${c.passed} passed`,"ok"]:c.state==="failure"?[`CI failing: ${c.failing.length}`,"bad"]:c.state==="waiting"?["CI waiting for approval","warn"]:c.state==="pending"?["CI running","warn"]:["No CI checks","mute"])):"";
+function ciFoot(c){
+  const on=!!S.ciAuto[repo()],h=c.history||[];
+  return `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn sm" data-ci="${S.prView}">Check again</button>
+    <button class="btn sm ${on?"primary":""}" data-ciauto title="${on?"The app approves held workflows of reviewed PRs by itself. Click to turn it off.":"Let the app approve held workflows of reviewed PRs, so CI can run"}">Automatic approval: ${on?"on":"off"}</button></div>
+    ${c.note?`<div class="mut" style="margin-top:6px;font-size:12.5px">${esc(c.note)}</div>`:""}
+    ${h.length?`<details style="margin-top:6px;font-size:12.5px" class="mut"><summary>CI history (${h.length}), checked on its own every few minutes</summary>${h.slice().reverse().map(x=>`<div class="hrow"><span>${esc(x.ts)}</span><code>${esc(x.head)}</code><span>${esc((CI_T[x.state]||[x.state])[0])}</span><span class="mut">${esc(x.note||"")}</span></div>`).join("")}</details>`:""}`;
+}
 function ciTile(c){
   if(!c)return"";const t=CI_T[c.state];
   const list=(a,l)=>a.length?`<div style="margin-top:6px"><b>${l}</b></div><ul>${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
   const body=c.state==="success"?`All ${c.passed} check${c.passed===1?"":"s"} passed on <code>${esc(c.head.slice(0,9))}</code>.`
     :c.state==="waiting"?`These workflows have not run. GitHub holds them until a maintainer approves them. Use <b>Approve and run workflows</b> above once you have read the changes, then check again.`
     :c.state==="none"?"This commit has no checks.":`Checked on <code>${esc(c.head.slice(0,9))}</code>.`;
-  return tile("CI",bdg(t[0],t[1]),`${body}${list(c.failing,"Failing")}${list(c.pending,"Still running")}${c.state==="waiting"?list(c.waiting,"Waiting for approval"):""}<div style="margin-top:6px"><button class="btn sm" data-ci="${S.prView}">Check again</button></div>`);
+  return tile("CI",bdg(t[0],t[1]),`${body}${list(c.failing,"Failing")}${list(c.pending,"Still running")}${c.state==="waiting"?list(c.waiting,"Waiting for approval"):""}${ciFoot(c)}`);
 }
 function checksHTML(pr,g,ci){
   const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests;

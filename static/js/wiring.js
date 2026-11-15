@@ -25,16 +25,17 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-upda],[data-ci],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
+  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-upda],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
   else if(d.sugg){const [k,n]=sp(d.sugg);sendChat(k,n,d.text)}
   else if(d.chatUpdate){const [k,n]=sp(d.chatUpdate);refreshReport(k,n)}
   else if(d.chatTerm){const [k,n]=sp(d.chatTerm);resumeChat(k,n,k==="issue"?S.viewTs[n]:"")}
-  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);loadBranch(+d.openpr);loadCI(+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
+  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);loadBranch(+d.openpr);loadCI(+d.openpr);loadCIAuto();renderDetail();$("#detail").scrollTo(0,0)}
   else if(d.prback){S.prView=null;renderDetail()}
   else if(d.upd){const a=d.upd.split(":");updateBranch(a[0],+a[1])}
+  else if(d.ciauto!==undefined){toggleCIAuto()}
   else if(d.ci){loadCI(+d.ci);toast("Checking CI")}
   else if(d.upda){const a=d.upda.split(":");updateAndApprove(a[0],+a[1])}
   else if(d.closepr){closePr(+d.closepr)}

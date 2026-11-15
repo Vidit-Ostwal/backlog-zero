@@ -24,6 +24,7 @@ Principles that shape the code:
 | `schemas.py` | JSON schemas of the issue report and the PR review | config |
 | `state.py` | running jobs, locks, the limit on parallel runs | config |
 | `shell.py` | `run()`, a thin wrapper for subprocesses | nothing |
+| `ci.py` | CI state of reviewed PRs: background check, short history, opt-in automatic approval of held workflows (guarded) | github_read, github_write, store |
 | `store.py` | files on disk: reports, history, chats, usage ledger, audit log, events (`notify`) | config, state |
 | `gate.py` | size gate: changed lines not counting test and docs folders | config |
 | `policy.py` | rules applied to a verdict after Claude answered | config, state |

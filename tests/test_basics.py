@@ -130,6 +130,67 @@ class CiSummaryTests(unittest.TestCase):
         self.assertEqual(ci_summary([{"__typename": "StatusContext", "context": "ci", "state": "ERROR"}])["state"], "failure")
 
 
+class CiAutoApproveTests(unittest.TestCase):
+    """The app only approves held workflows when the maintainer allowed it and the reviewed commit is untouched."""
+
+    def setUp(self):
+        import tempfile
+        import triage.ci as ci
+        import triage.store as store
+        self.ci, self.store, self.tmp = ci, store, tempfile.TemporaryDirectory()
+        self.saved = (store.DATA, store.SETTINGS, ci.DATA, ci.CI_DIR, ci.pr_ci, ci.approve_workflows, ci.run, ci.notify)
+        d = Path(self.tmp.name)
+        store.DATA, store.SETTINGS, ci.DATA, ci.CI_DIR = d, d / "settings.json", d, d / "ci"
+        self.approved, self.files = [], ["src/a.py"]
+        self.state = {"head": "a" * 40, "pr_state": "OPEN", "state": "waiting", "passed": 0, "failing": [], "pending": [], "waiting": ["Tests"], "total": 1}
+        ci.pr_ci = lambda r, n: dict(self.state)
+        ci.approve_workflows = lambda r, n, h: self.approved.append(h) or {"approved": 1, "failed": 0, "names": ["Tests"]}
+        ci.run = lambda cmd, **k: type("P", (), {"stdout": "\n".join(self.files)})()
+        ci.notify = lambda *a, **k: None
+        self.report = {"report": {"verdict": "merge"}, "meta": {"head_sha": "a" * 40, "gate": {"passes": True}}}
+
+    def tearDown(self):
+        s = self.saved
+        self.store.DATA, self.store.SETTINGS, self.ci.DATA, self.ci.CI_DIR = s[:4]
+        self.ci.pr_ci, self.ci.approve_workflows, self.ci.run, self.ci.notify = s[4:]
+        self.tmp.cleanup()
+
+    def go(self):
+        return self.ci.check("o/r", 1, report=self.report, allow_approve=True)
+
+    def test_off_by_default(self):
+        self.go()
+        self.assertEqual(self.approved, [])
+
+    def test_approves_when_allowed_and_reviewed(self):
+        self.store.set_auto_ci("o/r", True)
+        r = self.go()
+        self.assertEqual(self.approved, ["a" * 40])
+        self.assertIn("Approved", r["note"])
+
+    def test_never_for_unreviewed_commit_workflow_files_closing_or_gate(self):
+        self.store.set_auto_ci("o/r", True)
+        self.report["meta"]["head_sha"] = "b" * 40
+        self.assertIn("new commits", self.go()["note"])
+        self.report["meta"]["head_sha"] = "a" * 40
+        self.files = [".github/workflows/ci.yml"]
+        self.assertIn(".github/", self.go()["note"])
+        self.files = ["src/a.py"]
+        self.report["report"]["verdict"] = "close"
+        self.assertIn("closing", self.go()["note"])
+        self.report["report"]["verdict"] = "merge"
+        self.report["meta"]["gate"]["passes"] = False
+        self.assertIn("size gate", self.go()["note"])
+        self.assertEqual(self.approved, [])
+
+    def test_history_only_records_changes(self):
+        self.go()
+        self.go()
+        self.state["state"] = "success"
+        r = self.go()
+        self.assertEqual([h["state"] for h in r["history"]], ["waiting", "success"])
+
+
 class StaticTests(unittest.TestCase):
     def test_index_only_references_files_that_exist(self):
         html = (ROOT / "static" / "index.html").read_text()

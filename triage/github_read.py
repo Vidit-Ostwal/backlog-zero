@@ -297,9 +297,10 @@ def pr_ci(repo, number):
     """Is CI green on the PR's current commit? (Runs that still wait for a maintainer's approval are added by the app.)"""
     info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "headRefOid,statusCheckRollup"], timeout=60).stdout)
     # Runs of a first-time contributor wait for approval and do not show up in the rollup, so a green rollup alone can mislead.
+    held_info = pending_workflows(repo, number)
     held = [{"__typename": "CheckRun", "name": r["name"], "status": "COMPLETED", "conclusion": "ACTION_REQUIRED"}
-            for r in pending_workflows(repo, number)["runs"]]
-    return {"head": info["headRefOid"], **ci_summary((info.get("statusCheckRollup") or []) + held)}
+            for r in held_info["runs"]]
+    return {"head": info["headRefOid"], "pr_state": held_info["state"], **ci_summary((info.get("statusCheckRollup") or []) + held)}
 
 
 def pr_since(repo, number, since):

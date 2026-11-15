@@ -59,6 +59,28 @@ def history_list(key):
     return rows[::-1]
 
 
+SETTINGS = DATA / "settings.json"
+
+
+def settings():
+    try:
+        return json.loads(SETTINGS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def auto_ci_enabled(repo):
+    return repo in settings().get("auto_approve_ci", [])
+
+
+def set_auto_ci(repo, on):
+    with ledger_lock:
+        s = settings()
+        repos = {r for r in s.get("auto_approve_ci", []) if r != repo} | ({repo} if on else set())
+        s["auto_approve_ci"] = sorted(repos)
+        SETTINGS.write_text(json.dumps(s, indent=1))
+
+
 EVENTS = DATA / "events.jsonl"
 
 

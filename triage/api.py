@@ -10,12 +10,13 @@ from .analysis import analyze, chat_run, refresh_report
 from .config import (APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
-from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_ci, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
+from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, review_pr, update_pr_branch
+from . import ci
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
-from .store import actions_list, events_list, history_list, key_for, load_chat, load_report, notify
+from .store import actions_list, auto_ci_enabled, set_auto_ci, events_list, history_list, key_for, load_chat, load_report, notify
 
 
 STATIC_DIR = ROOT / "static"
@@ -111,7 +112,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(pr_since(repo, int(q["number"]), q.get("since", "")))
             elif path == "/api/pr-ci":
                 repo, kind, q = self.params()
-                self.send_json(pr_ci(repo, int(q["number"])))
+                self.send_json(ci.check(repo, int(q["number"])))
+            elif path == "/api/ci-auto":
+                repo, kind, q = self.params()
+                self.send_json({"enabled": auto_ci_enabled(repo)})
             elif path == "/api/workflows":
                 repo, kind, q = self.params()
                 self.send_json(pending_workflows(repo, int(q["number"])))
@@ -215,6 +219,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": str(e)}, 400)
                 except Exception as e:  # noqa: BLE001
                     return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
+            if route == "/api/ci-auto":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")):
+                    return self.send_json({"error": "bad request"}, 400)
+                set_auto_ci(b["repo"], bool(b.get("enabled")))
+                if b.get("enabled"):  # act on the PRs that are already reviewed instead of waiting for the next pass
+                    threading.Thread(target=ci.sweep_once, args=(b["repo"],), daemon=True).start()
+                return self.send_json({"enabled": auto_ci_enabled(b["repo"])})
             if route == "/api/github/approve-workflows":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
@@ -286,6 +298,7 @@ def main():
     missing = [t for t in REQUIRED_TOOLS if not shutil.which(t)]
     if missing:
         raise SystemExit(f"Missing required tools on PATH: {', '.join(missing)}")
+    threading.Thread(target=ci.watcher, daemon=True).start()  # checks CI of reviewed PRs every CI_POLL_MIN minutes
     threading.Thread(target=sweeper, daemon=True).start()  # first pass now, then every SYNC_EVERY_MIN minutes
     print(f"{APP_NAME} running at http://{HOST}:{PORT}  (repo: {DEFAULT_REPO})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

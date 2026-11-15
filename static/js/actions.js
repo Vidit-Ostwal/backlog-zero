@@ -101,8 +101,22 @@ async function loadPrStates(){   // review decision and "behind main" badges arr
   if(S.sel>=0)renderDetail();
 }
 async function loadCI(n){
+  clearTimeout(S.ciTimer[n]);
   S.ci[n]=await api(`/api/pr-ci?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
-  if(S.prView===n)renderDetail();return S.ci[n];
+  if(S.prView===n)renderDetail();
+  // keep looking while the CI of the open PR is still running
+  if(S.prView===n&&S.ci[n]?.state==="pending")S.ciTimer[n]=setTimeout(()=>S.prView===n&&loadCI(n),30000);
+  return S.ci[n];
+}
+async function loadCIAuto(){S.ciAuto[repo()]=(await api(`/api/ci-auto?repo=${encodeURIComponent(repo())}&kind=pr&number=0`).catch(()=>({}))).enabled||false}
+async function toggleCIAuto(){
+  const on=!S.ciAuto[repo()];
+  if(on){const r=await actionModal({title:`Let ${CFG.app_name||"this app"} approve CI for ${repo()}`,noText:true,confirm:"Turn on",
+    intro:`Pull requests from first-time contributors cannot run CI until a maintainer approves it. With this on, the app approves those workflows itself, so it can tell you whether CI is green, and it checks again every few minutes.\n\nApproving runs the author's code in GitHub Actions, so it only does that when all of these hold:\n- the PR was reviewed here, and the commit has not changed since\n- the review does not recommend closing\n- the PR is under the size gate\n- the PR does not change files under .github/\n\nEach approval is written to the audit log and shown in the bell. You can turn this off at any time.`});
+    if(!r)return}
+  S.ciAuto[repo()]=(await post("/api/ci-auto",{repo:repo(),enabled:on}).catch(e=>{toast(e.message);return{enabled:!on}})).enabled;
+  toast(S.ciAuto[repo()]?"Automatic CI approval is on":"Automatic CI approval is off");renderDetail();
+  if(S.ciAuto[repo()])setTimeout(()=>S.items[S.sel]&&S.prView&&loadCI(S.prView),8000);
 }
 async function loadBranch(n){
   S.branch[n]=await api(`/api/pr-branch?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);

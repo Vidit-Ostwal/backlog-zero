@@ -1,7 +1,9 @@
 """The core of the app: analyze an issue, review a PR, continue the conversation, update a report."""
 import json
 import re
+import threading
 import time
+from . import ci
 from .claude_runner import _claude_cmd, _tokens, stream_claude
 from .config import ALLOWED_TOOLS, BUDGET, DATA, DISALLOWED_TOOLS, GATE_LIMIT, MODEL, TIMEOUT, WORK
 from .feedback import feedback_for_prompt, pr_feedback
@@ -169,6 +171,13 @@ def refresh_report(repo, kind, number, ts=None):
             job.update(status="error", error=str(e)[:800])
 
 
+def _check_ci(repo, number):
+    try:
+        ci.check(repo, number, allow_approve=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def analyze(repo, kind, number, sid_resume=None, parent=None):
     key = key_for(repo, kind, number)
     mode = "resume" if sid_resume else "new"
@@ -333,6 +342,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             (hist / f"{int(time.time())}.json").write_text(report_path(key).read_text())
             cleanup()
             job.update(status="done", finished=time.time())
+            if kind == "pr":  # look at CI right away, and approve held workflows if the maintainer allowed that
+                threading.Thread(target=_check_ci, args=(repo, number), daemon=True).start()
             label = VERDICT_LABEL.get(report.get("verdict"), "")
             notify("analysis", f"{'PR' if kind == 'pr' else 'Issue'} #{number} {'reviewed' if kind == 'pr' else 'analyzed'}: {label}",
                    report.get("verdict_reason") or report.get("tldr", ""), repo=repo,
