@@ -368,8 +368,6 @@ button.qi{width:100%;border:0;text-align:left;cursor:pointer;font:inherit;font-s
   <aside class="side">
     <div class="brand"><span class="logo" id="logo"></span>Triage Desk</div>
     <label class="repo"><span class="sr">Repository</span><span id="repoic"></span><input id="repo" placeholder="owner/repo" spellcheck="false"></label>
-    <div class="grp">Issue views</div>
-    <div id="views"></div>
     <div class="grp">Analysis queue</div>
     <div class="queue" id="queue"></div>
     <div class="grp">Spend</div>
@@ -394,7 +392,7 @@ button.qi{width:100%;border:0;text-align:left;cursor:pointer;font:inherit;font-s
       <div class="ltitle"><button class="iconb" id="tside" title="Show or hide the sidebar" aria-label="Show or hide the sidebar"></button><h1 id="vtitle">All open issues</h1><span id="vcount"></span></div>
       <label class="search"><span id="seic"></span><span class="sr">Search issues</span><input id="q" type="search" placeholder="Search issues" autocomplete="off"><kbd>/</kbd></label>
       <div class="lrow">
-        <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option><option value="comments">Most discussed</option></select>
+        <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option></select>
         <span class="sp"></span>
         <button class="btn sm" id="batch"></button>
       </div>
@@ -445,13 +443,7 @@ const VT={merge:"Fix ready to merge",needs_changes:"Fix needs work",needs_human:
 const VI={merge:"check",needs_changes:"alert",needs_human:"flag",close:"x",needs_info:"help"};
 const VCLS={needs_human:"vd-human",close:"vd-close",needs_info:"vd-info"};
 const day=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
-const VIEWS=[
- {id:"all",label:"All open issues",icon:"list",q:"",sort:"created"},
- {id:"linked",label:"Has a related PR",icon:"link",linked:"yes",sort:"created"},
- {id:"nopr",label:"No PR yet",icon:"nolink",linked:"no",sort:"created"},
- {id:"bugs",label:"Bugs",icon:"bug",q:"label:bug",sort:"created"},
- {id:"stale",label:"Quiet for 60+ days",icon:"flame",q:()=>"updated:<"+day(60),sort:"stale"},
- {id:"hot",label:"Most discussed",icon:"comment",sort:"comments"}];
+const VIEWS=[{id:"all",label:"All open issues",q:"",sort:"created"}];   // one view: narrow it with the search box and the sort menu
 const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},branch:{},uOff:0,pin:false,loading:false,seq:0,view:VIEWS[0]};
 const repo=()=>$("#repo").value.trim();
 const jk=(kind,n)=>`${repo().replace("/","__")}__${kind}${n}`;
@@ -463,7 +455,6 @@ function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clea
 
 /* ----- static icons ----- */
 $("#logo").innerHTML=ic("logo",15);$("#tside").innerHTML=ic("menu",16);$("#bellic").innerHTML=ic("bell",18);$("#repoic").innerHTML=ic("repo");$("#seic").innerHTML=ic("search");$("#kbic").innerHTML=ic("kb");$("#thic").innerHTML=ic("sun");
-function drawViews(){$("#views").innerHTML=VIEWS.map(v=>`<button class="nav" data-v="${v.id}" aria-current="${v===S.view}">${ic(v.icon)}${v.label}</button>`).join("")}
 
 /* ----- loading with cursor pagination (25 per page) ----- */
 function query(){
@@ -1272,7 +1263,6 @@ $("#impact").onclick=()=>openImpact(S.iDays);
 $("#imod").onclick=e=>{if(e.target.id==="imod")$("#imod").classList.remove("on")};
 
 /* ----- wiring ----- */
-$("#views").onclick=e=>{const b=e.target.closest("[data-v]");if(!b)return;$(".app").classList.remove("drawer");S.view=VIEWS.find(v=>v.id===b.dataset.v);$("#sort").value=S.view.sort||"created";drawViews();load(true)};
 $("#repo").onchange=()=>{S.reports={};loadActions();loadSync();load(true)};
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
@@ -1348,7 +1338,6 @@ addEventListener("resize",applyW);applyW();
 
 (async function init(){
   const c=await api("/api/config");let saved;try{saved=localStorage.repo}catch{}$("#repo").value=saved||c.default_repo;
-  drawViews();
   api("/api/auth").then(a=>{S.user=a.user||"";$("#adot").className="dot "+(a.ok?"ok":"bad");$("#atxt").textContent=a.ok?`Signed in as ${a.user}`:"Not signed in. Run gh auth login"}).catch(()=>{});
   setInterval(poll,3000);setInterval(livePoll,1500);initEvents();loadActions();loadUsage();setInterval(loadUsage,30000);loadStorage();setInterval(loadStorage,60000);loadSync();setInterval(loadSync,60000);load(true);
 })();
