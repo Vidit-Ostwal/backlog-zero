@@ -1,12 +1,14 @@
 """The HTTP server: serves the UI and the JSON API."""
 import json
+import mimetypes
 import re
 import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from .analysis import analyze, chat_run, refresh_report
-from .config import BUDGET, DEFAULT_REPO, HOST, PARALLEL, PORT, REPO_RE, REQUIRED_TOOLS, ROOT
+from .config import (BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
+                     SUGGEST_LABELS)
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, review_pr, update_pr_branch
@@ -14,6 +16,9 @@ from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_repor
 from .state import jobs
 from .stats import stats, usage_summary
 from .store import actions_list, events_list, history_list, key_for, load_chat, load_report, notify
+
+
+STATIC_DIR = ROOT / "static"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -41,15 +46,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         try:
-            if path == "/":
-                body = (ROOT / "static" / "index.html").read_bytes()
+            if path == "/" or path.startswith("/static/"):
+                rel = "index.html" if path == "/" else path[len("/static/"):]
+                f = (STATIC_DIR / rel).resolve()
+                if STATIC_DIR.resolve() not in f.parents or not f.is_file():
+                    return self.send_json({"error": "not found"}, 404)
+                body = f.read_bytes()
+                kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text/") or kind.endswith("javascript") else ""))
                 self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 self.wfile.write(body)
             elif path == "/api/config":
-                self.send_json({"default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET})
+                self.send_json({"default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET, "project_name": PROJECT_NAME,
+                                "gate_limit": GATE_LIMIT, "suggest_labels": SUGGEST_LABELS, "page_size": PAGE_SIZE})
             elif path == "/api/auth":
                 self.send_json(auth_status())
             elif path == "/api/list":

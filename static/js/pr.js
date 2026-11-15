@@ -1,0 +1,139 @@
+/* Pull requests: the compact list, the review page, check tiles, existing review comments, newer commits. */
+const MIN_T={yes:["Yes, minimal","ok"],mostly:["Mostly minimal","warn"],no:["Not minimal","bad"]};
+const SOLVE_T={yes:["Fixes the issue","ok"],partially:["Fixes it partly","warn"],no:["Does not fix it","bad"],unknown:["Could not tell","mute"],not_applicable:["No linked issue","mute"]};
+const SUFF_T={yes:["Tests are sufficient","ok"],partial:["Tests cover it partly","warn"],no:["Tests are not enough","bad"],none_added:["No tests added","bad"]};
+const TST_T=v=>({yes:"Yes",no:"No",unknown:"Unknown",no_test:"No test",not_applicable:"n/a"})[v]||v;
+function reviewHTML(pr,g){
+  if(!pr)return"";
+  return `<div class="assess"><b>Review:</b> ${esc(pr.summary)}${pr.tests?`\nTest fails on base: ${esc(pr.tests.fails_on_base)}. Passes on branch: ${esc(pr.tests.passes_on_branch)}.`:""} Analyze again for the full review.</div>`;
+}
+const tile=(title,pills,body)=>`<div class="ck"><div class="ckh"><span class="ckt">${title}</span><span class="ckp">${pills}</span></div><div class="ckb">${body}</div></div>`;
+function checksHTML(pr,g){
+  const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests;
+  const mt=MIN_T[m.verdict]||[m.verdict,"mute"],st=SOLVE_T[s.verdict]||[s.verdict,"mute"],su=SUFF_T[r.sufficient]||[r.sufficient,"mute"];
+  const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
+  return `<div class="cks">
+   ${g?tile("Size gate",bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad"),`<b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}.<div class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.${pr.gate_downgraded?" The verdict was lowered because of this gate.":""}</div>`):""}
+   ${tile("Minimal change",bdg(...mt),`${m.note?mdLite(m.note):""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
+   ${tile("Fixes the issue",bdg(...st)+(s.issue?`<span class="mut">#${s.issue}</span>`:""),mdLite(s.evidence))}
+   ${tile("The issue's test",t.ran==="yes"?bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")+bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")+(good?bdg("Proves the fix","ok"):""):bdg("Not run","warn"),mdLite(t.evidence))}
+   ${pr.prior_feedback&&(pr.prior_feedback.summary||(pr.prior_feedback.unaddressed||[]).length)?tile("Earlier feedback",(pr.prior_feedback.unaddressed||[]).length?bdg(`${pr.prior_feedback.unaddressed.length} not addressed`,"warn"):bdg("Addressed","ok"),`${mdLite(pr.prior_feedback.summary||"")}${(pr.prior_feedback.unaddressed||[]).length?`<ul>${pr.prior_feedback.unaddressed.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`):""}
+   ${tile("Tests in this PR",bdg(...su)+(own?bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")+bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute"):""),`${mdLite(r.note)}${r.gaps.length?`<div style="margin-top:6px"><b>Missing</b></div><ul>${r.gaps.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}${r.added.length?`<details><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}`)}
+  </div>`;
+}
+const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
+const DEC={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],REVIEW_REQUIRED:["Review required","warn"]};
+const FBS={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],COMMENTED:["Commented","mute"],DISMISSED:["Dismissed","mute"]};
+const mergeBdg=p=>p.merge_state==="BEHIND"?bdg("Behind "+(S.branch[p.number]?.base||"main"),"warn"):p.merge_state==="DIRTY"?bdg("Has conflicts","bad"):"";
+function branchBdg(p){const b=S.branch[p.number];if(!b)return mergeBdg(p);
+  if(b.merge_state==="DIRTY"||b.mergeable==="CONFLICTING")return bdg(`Conflicts with ${b.base}`,"bad");
+  if(b.behind>0)return bdg(`Behind ${b.base} by ${b.behind} commit${b.behind===1?"":"s"}`,"warn");
+  if(b.behind===0)return bdg(`Up to date with ${b.base}`,"ok");return ""}
+const decBdg=d=>d&&DEC[d]?bdg(...DEC[d]):"";
+async function loadFeedback(n){
+  S.fb[n]=await api(`/api/pr-feedback?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
+  if(S.prView===n)renderDetail();
+}
+const fbItem=x=>`<div class="fbc"><div class="fbh"><b>${esc(x.login)}</b>${x.bot?bdg("bot","mute"):""}${x.state?bdg(...(FBS[x.state]||[x.state,"mute"])):""}<span class="mut">${ago(x.at)} ago${x.commit?`, on ${esc(x.commit)}`:""}</span></div>${x.body?`<div class="fbb">${mdLite(x.body.slice(0,600))}${x.body.length>600?" …":""}</div>`:""}</div>`;
+function feedbackHTML(p){
+  const fb=S.fb[p.number];
+  if(fb===undefined)return `<div class="note">Loading the existing review comments…</div>`;
+  if(!fb)return `<div class="note">Could not load the existing review comments.</div>`;
+  const c=fb.counts,total=c.reviews+c.threads+c.comments;
+  if(!total)return det("fb"+p.number,"Existing review comments",`<p class="mut">Nobody has commented on this PR yet.</p>`,false);
+  const ppl=a=>a.filter(x=>!x.bot),bots=a=>a.filter(x=>x.bot);
+  const thread=t=>`<div class="fbt"><div class="fbh" style="padding-top:8px"><code>${esc(t.path)}${t.line?":"+t.line:""}</code>${t.resolved?bdg("Resolved","ok"):bdg("Open","warn")}${t.outdated?bdg("Outdated","mute"):""}</div>${t.comments.map(fbItem).join("")}</div>`;
+  const hT=fb.threads.filter(t=>t.comments.some(x=>!x.bot)),bT=fb.threads.filter(t=>!t.comments.some(x=>!x.bot));
+  const nb=bots(fb.reviews).length+bT.length+bots(fb.comments).length;
+  const body=`<div class="badges">${decBdg(fb.decision)}${bdg(`${c.reviews} review${c.reviews===1?"":"s"}`,"mute")}${bdg(`${c.open_threads} open thread${c.open_threads===1?"":"s"} of ${c.threads}`,c.open_threads?"warn":"ok")}${bdg(`${c.comments} comment${c.comments===1?"":"s"}`,"mute")}</div>
+    ${ppl(fb.reviews).map(fbItem).join("")}${hT.map(thread).join("")}${ppl(fb.comments).map(fbItem).join("")}
+    ${nb?`<details class="rvc"><summary>Automated reviewers (${nb})</summary>${bots(fb.reviews).map(fbItem).join("")}${bT.map(thread).join("")}${bots(fb.comments).map(fbItem).join("")}</details>`:""}`;
+  return det("fb"+p.number,`Existing review comments (${total})`,body,c.open_human_threads>0||fb.decision==="CHANGES_REQUESTED");
+}
+function latestHTML(p,r2){
+  const c=p.latest;if(!c)return"";
+  const reviewed=r2?.meta?.head_sha&&p.head&&r2.meta.head_sha===p.head;
+  return `<div class="mut" style="margin-top:6px;font-size:12.5px">Latest commit <code>${esc(c.sha)}</code> ${esc(c.subject)}, ${esc(c.author||"unknown")}, ${ago(c.date)} ago${reviewed?" (this is the commit that was reviewed)":""}</div>`;
+}
+function sinceHTML(p,r2){
+  if(!moved(p,r2))return"";                       // only when a review has been run and the PR moved on
+  const d=S.since[p.number],old=r2.meta.head_sha.slice(0,9),m=r2.meta.gate,g=p.gate;
+  const delta=m&&m.added!=null&&g&&g.added!=null?` Main code was ${pm(m)} at the review, now ${pm(g)}.`:"";
+  const body=!d?`Checking what changed since ${old}.`
+    :d.status==="rewritten"?`The branch history was rewritten since the review (reviewed ${old}, now ${d.head}), probably a force push.`
+    :`${d.count} newer commit${d.count===1?"":"s"} since the review (reviewed ${old}, now ${d.head}).${d.only_merges?" They only merge the base branch, so the review may still hold.":""}${delta}`;
+  const list=d&&d.commits&&d.commits.length?`<ul class="cl">${d.commits.map(c=>`<li><code>${esc(c.sha)}</code> ${esc(c.subject)} <span style="opacity:.75">${esc(c.author||"")}, ${ago(c.date)} ago</span></li>`).join("")}</ul>`:"";
+  return `<div class="oldban" style="margin:8px 0 0"><div><b>Newer commits found.</b> ${body}${list}</div></div>`;
+}
+async function loadSince(it){
+  await Promise.all(it.related.filter(p=>p.state==="OPEN").map(async p=>{
+    const r2=S.reports["pr"+p.number];if(!moved(p,r2)){delete S.since[p.number];return}
+    if(S.since[p.number]&&S.since[p.number].head===p.head.slice(0,9))return;
+    S.since[p.number]=await api(`/api/pr-since?repo=${encodeURIComponent(repo())}&kind=pr&number=${p.number}&since=${r2.meta.head_sha}`).catch(()=>null)}));
+  if(S.items[S.sel]===it)renderDetail();
+}
+function filesHTML(p){
+  const g=p.gate;if(!g||!(g.files_list||[]).length)return"";
+  return `<details class="rvc"><summary>Main files changed: ${pm(g)} in ${g.files} file${g.files===1?"":"s"}</summary><ul class="fl">${g.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">\u2212${f.deletions}</span></li>`).join("")}${g.files>g.files_list.length?`<li class="mut">and ${g.files-g.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</div></details>`;
+}
+function wfBanner(p){
+  const w=S.wf[p.number];if(!w||!w.runs||!w.runs.length||p.state!=="OPEN")return"";
+  const names=[...new Set(w.runs.map(r=>r.name))];
+  return `<div class="wf"><span><b>${w.runs.length} workflow run${w.runs.length>1?"s are":" is"} waiting for approval.</b> ${esc(names.join(", "))}</span><button class="btn sm" data-wf="${p.number}" title="Let GitHub run this PR's CI">Approve and run workflows</button></div>`;
+}
+const ACT={update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
+const lastAction=(kind,n)=>[...S.actions].reverse().find(a=>a.kind===kind&&a.number===n);
+function reviewBtns(p,pr){
+  const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
+  const btn=(a,l,t)=>`<button class="btn ${rec===a?"primary":""}" data-rv="${a}" data-p="${p.number}" ${a==="approve"&&(fail||stale)?"disabled":""} title="${esc(a==="approve"&&stale?"The PR has new commits since this review. Analyze it again first.":a==="approve"&&fail?"Over the size gate, so approving is disabled":t)}">${l}</button>`;
+  return btn("approve","Approve","Approve this PR on GitHub")+btn("comment","Post comment","Leave a review comment without approving")+btn("request_changes","Request changes","Ask the author for changes");
+}
+const stOf=p=>p.isDraft&&p.state==="OPEN"?"draft":p.state.toLowerCase();
+const stLabel=st=>st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1);
+const relOf=p=>p.relation==="fixes"?"Says it fixes this issue":p.relation==="linked"?"Linked to this issue":"Mentions this issue";
+function prRow(p){
+  const st=stOf(p),b=busy("pr",p.number),r2=S.reports["pr"+p.number],pr=r2?.report,v=pr?.verdict||p.verdict,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";
+  const w=S.wf[p.number],nwf=w&&w.runs&&w.runs.length&&p.state==="OPEN"?w.runs.length:0;
+  return `<div class="prwrap"><div class="prrow" data-openpr="${p.number}" tabindex="0" role="button" aria-label="Open the review of PR ${p.number}">
+    <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
+    <div style="min-width:0"><h4>${esc(p.title)}</h4>
+      <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span><span>${relOf(p)}</span><span>Updated ${ago(p.updatedAt)} ago</span></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+    <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
+    ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
+}
+function prReviewHTML(it,p){
+  const st=stOf(p),b=busy("pr",p.number),r2=S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";
+  const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
+  const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button><button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"Review in new session"}</button>`):"";
+  const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
+  const bi=S.branch[p.number],okUpd=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
+  const why=!bi?"Checking the branch":!bi.can_modify?"The author did not allow maintainers to edit this branch":(bi.merge_state==="DIRTY"||bi.mergeable==="CONFLICTING")?`The branch has conflicts with ${bi.base}`:!bi.behind?`Already up to date with ${bi.base}`:"";
+  const upd=open?`<button class="btn" data-upd="merge:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Merge ${bi.base} into this branch. Adds one merge commit.`:why)}">Update with ${esc(bi?.base||"main")}</button><button class="btn" data-upd="rebase:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Rebase this branch on ${bi.base}. Rewrites the author's commits.`:why)}">Rebase on ${esc(bi?.base||"main")}</button>`:"";
+  let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
+  <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
+    <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
+    <div class="bar">${acts}${term}${upd}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${sinceHTML(p,r2)}${wfBanner(p)}`;
+  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
+  if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
+  h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
+    <p style="margin-top:6px">${mdLite(pr.summary)}</p>
+    ${open&&pr.review_comment?`<div class="vact">${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
+    ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
+  ${labelsHTML("pr",p.number,pr,[])}
+  ${checksHTML(pr,p.gate)}
+  ${feedbackHTML(p)}
+  ${pr.review_comment?det("rc"+p.number,"Drafted review comment",`<p>${esc(pr.review_comment)}</p>`,false):""}
+  ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
+  ${(p.gate&&(p.gate.files_list||[]).length)?det("pf"+p.number,`Main files changed: ${pm(p.gate)} in ${p.gate.files} file${p.gate.files===1?"":"s"}`,`<ul class="fl">${p.gate.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></li>`).join("")}${p.gate.files>p.gate.files_list.length?`<li class="mut">and ${p.gate.files-p.gate.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${p.gate.excluded.tests} test lines, ${p.gate.excluded.docs} docs lines.</div>`,false):""}
+  ${r2?.meta?.session_id?chatHTML("pr",p.number,pr,r2.meta):""}${r2?.meta?costHTML(r2.meta):""}`;
+  return h;
+}
+function prsHTML(it){
+  if(!it.related.length)return `<div class="panel"><div class="ph"><b>No related pull requests</b>Nobody has opened a PR that mentions or fixes this issue yet.</div></div>`;
+  if(S.prView){const p=it.related.find(x=>x.number===S.prView);if(p)return prReviewHTML(it,p);S.prView=null}
+  const hasSess=!!S.reports["issue"+it.number]?.meta?.session_id;
+  return `${hasSess?"":`<div class="note">Analyze the issue first to review a PR inside its session.</div>`}<div class="panel">${it.related.map(prRow).join("")}</div>`;
+}
