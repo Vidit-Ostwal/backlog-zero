@@ -21,9 +21,9 @@ unless you click a button and confirm it.**
 | --- | --- |
 | **Issues** | A list of open issues with their related PRs, the size of the smallest PR (`+X −Y`, tests and docs not counted), and a verdict. One click starts an analysis. |
 | **Issue report** | A decision first (fix ready to merge, needs a fix, needs info, close), then a one-sentence summary, severity, reproduction with a ready-to-commit failing test, root cause with file and line, fix size, and recommended next steps. |
-| **PR review** | Check tiles for the size gate, minimal change, fixes the issue, the issue's own test, tests in the PR, and earlier review feedback. Plus a drafted review comment. |
+| **PR review** | The PR is first rebased, locally and never pushed, onto the latest main, so the review and its tests reflect what would land. Check tiles for the size gate, meaningful change, minimal change, fixes the issue, the issue's own test, tests in the PR, and earlier review feedback. Plus a drafted review comment. A merge conflict is reported with the files and a comment to send the author; a change that only touches comments is suggested for closing. |
 | **Chat** | Talk to the same Claude session that did the analysis: ask it to validate a test, run a tool, or revise its report. |
-| **Actions** | Close an issue with a comment, approve / comment / request changes on a PR, add a suggested label, approve a first-time contributor's workflows, update or rebase a PR branch. Each opens a preview first and is recorded in an audit log. |
+| **Actions** | Close an issue or a PR with a comment, approve / comment / request changes on a PR, add a suggested label, approve a first-time contributor's workflows, update or rebase a PR branch. Each opens a preview first and is recorded in an audit log. |
 | **Guard rails** | A PR over the size gate can never be marked "merge"; neither can one with open requested changes; approving is disabled if the PR changed since the review. |
 | **Tracking** | Cost and tokens of every run, what was analyzed and closed or merged afterwards, a notification bell, and a queue of running jobs. |
 

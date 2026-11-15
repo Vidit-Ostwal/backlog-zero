@@ -34,6 +34,8 @@ Filled from the run:
 | `{issue}` | pr | the linked issue and the app's earlier analysis of it, including its failing test |
 | `{feedback}` | pr | what reviewers and bots already said, with resolved and open threads |
 | `{gate}` | pr | the size gate result, computed by the app |
+| `{rebase}` | pr | what the app did to bring the branch up to date with the latest base branch: already current, rebased locally, or conflicts (with the files) |
+| `{trivial_hint}` | pr | what kind of lines the diff changes in main code: code, comments or blank lines |
 | `{limit}` | issue | the size gate limit |
 | `{labels}` | issue, pr | the labels Claude may suggest, with the repository's own descriptions |
 | `{facts}` | refresh | current facts computed by the app (PR states, whether the branch moved) |
@@ -65,7 +67,8 @@ Reports saved before the change simply lack the field, so the UI should tolerate
 
 Some things must hold even if Claude is wrong, so they are enforced in code after the answer arrives
 (`triage/policy.py`): a PR over the size gate is never `merge`, and neither is one with changes requested that are
-still open. The size gate is also computed by the app and told to Claude; it is not Claude's judgement.
+still open or one that conflicts with its base branch. A diff that changes only comments or blank lines (checked by the
+app, not by Claude) is turned into a suggestion to close. The size gate is also computed by the app and told to Claude; it is not Claude's judgement.
 
 ## Changing a prompt
 

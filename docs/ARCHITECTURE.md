@@ -31,6 +31,7 @@ Principles that shape the code:
 | `feedback.py` | existing review comments on a PR, and how they are described to Claude | shell |
 | `github_write.py` | everything that changes GitHub: close, review, labels, workflows, update branch | github_read, store, shell |
 | `gitrepo.py` | the local clone, checkouts (git worktrees), syncing, cleanup, reopening a session | github_read, store, state |
+| `branch.py` | rebase a PR checkout onto the latest base branch (locally), detect conflicts, spot comment-only diffs | gitrepo, shell, config |
 | `claude_runner.py` | runs the `claude` CLI and turns its stream into progress events | config, state |
 | `analysis.py` | analyze an issue, review a PR, chat, update a report | all of the above |
 | `stats.py` | usage, cost and impact numbers | store, github_read |
@@ -44,7 +45,9 @@ Modules depend only on those above them in this table, so there are no import cy
    how many run in parallel.
 2. `gitrepo.ensure_clone()` fetches the repository and fast-forwards the clone, then a worktree of the default branch
    is created for this item (for a PR also the PR branch and the base).
-3. The app gathers context through `github_read` (related PRs, similar issues, the linked issue, existing review
+3. For a PR, the checkout is rebased locally onto the freshly fetched base branch (`branch.rebase_onto`) and the review runs on
+   that result. On a conflict the rebase is aborted, the PR is reviewed as submitted, and a comment for the author is
+   drafted. The app also checks whether the diff changes anything but comments. The app gathers context through `github_read` (related PRs, similar issues, the linked issue, existing review
    feedback) and computes the size gate.
 4. `prompts.PROMPT_ISSUE` or `PROMPT_PR` is filled and `claude_runner.stream_claude()` starts `claude -p` in the
    worktree with the schema, the tool allowlist and a spending cap. Every tool call becomes a progress event that the
@@ -68,7 +71,7 @@ send the commit the user was looking at and are refused if it changed.
 
 | Path | Content |
 | --- | --- |
-| `data/<repo>__<kind><n>.json` | the latest report: `report`, `log` (the session's steps) and `meta` (cost, tokens, session id, commit, gate) |
+| `data/<repo>__<kind><n>.json` | the latest report: `report`, `log` (the session's steps) and `meta` (cost, tokens, session id, commit, gate, and for a PR the `rebase` result and `nature` of the diff) |
 | `data/history/<key>/<time>.json` | every earlier run of the same item |
 | `data/chats/<key>.json` | the chat messages, tagged with the session they belong to |
 | `data/usage.jsonl` | one row per Claude run: cost, tokens, duration, mode |
@@ -82,7 +85,7 @@ send the commit the user was looking at and are refused if it changed.
 Read: `/api/config /auth /list /issue /issue-related /report /history /job /jobs /chat /events /stats /usage /storage
 /actions /gate /pr-feedback /pr-since /pr-branch /pr-states /workflows /checkout /sync-status`.
 Start work: `POST /api/analyze /chat /refresh /resume /sync /cleanup`.
-Change GitHub: `POST /api/github/close-issue /review /label /update-branch /approve-workflows`.
+Change GitHub: `POST /api/github/close-issue /close-pr /review /label /update-branch /approve-workflows`.
 
 ## Front end (`static/`)
 
