@@ -69,6 +69,19 @@ function comparedHTML(p,r2){
   const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
 }
+// The same progress strip the issue has: size, minimal, fixes the issue, tests, verdict.
+function prStepper(pr,g){
+  if(!pr?.minimal)return"";
+  const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,nm=pr.meaningful_change?.verdict==="no";
+  const cls=c=>c==="mute"?"":c,proves=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
+  const steps=[
+   ["Size",g?(g.passes?"ok":"bad"):"",g?`${g.passes?"Passes":"Over the limit"}, ${pm(g)}`:"Not measured",g?(g.passes?"check":"x"):"minus"],
+   ["Minimal",nm?"bad":cls((MIN_T[m.verdict]||[0,"mute"])[1]),nm?"No meaningful change":({yes:"Yes",mostly:"Mostly",no:"No"})[m.verdict]||m.verdict,nm?"x":m.verdict==="yes"?"check":m.verdict==="no"?"x":"alert"],
+   ["Fixes it",cls((SOLVE_T[s.verdict]||[0,"mute"])[1]),({yes:proves?"Yes, test proves it":"Yes",partially:"Partly",no:"No",unknown:"Unclear",not_applicable:"No linked issue"})[s.verdict]||s.verdict,s.verdict==="yes"?"check":s.verdict==="no"?"x":"alert"],
+   ["Tests",cls((SUFF_T[r.sufficient]||[0,"mute"])[1]),({yes:"Enough",partial:"Partly enough",no:"Not enough",none_added:"None added"})[r.sufficient]||r.sufficient,r.sufficient==="yes"?"check":r.sufficient==="partial"?"alert":"x"],
+   ["Verdict",VCLS[pr.verdict]||(pr.verdict==="merge"?"ok":"warn"),VT[pr.verdict],VI[pr.verdict]]];
+  return `<div class="prog p5">${steps.map(x=>`<div class="step ${x[1]}"><div class="sh"><span class="ic">${ic(x[3])}</span>${x[0]}</div><div class="sv">${esc(x[2])}</div></div>`).join("")}</div>`;
+}
 function reviewsHTML(p){
   const hs=(S.hist["pr"+p.number]||[]).filter(x=>x.review_id);if(!hs.length)return"";
   const n=hs[0].review_no,pairs=hs.filter(x=>x.review_id.slice(0,-2)===hs[0].review_id.slice(0,-2)).length;
@@ -154,7 +167,7 @@ function prReviewHTML(it,p){
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
     <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${b?"":reviewsHTML(p)}</div>
-    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
+    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}${prStepper(pr,p.gate)}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
