@@ -11,7 +11,7 @@ from .config import (APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HO
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
-from .github_write import add_labels, approve_workflows, close_issue, review_pr, update_pr_branch
+from .github_write import add_labels, approve_workflows, close_issue, close_pr, review_pr, update_pr_branch
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
@@ -181,6 +181,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route == "/api/github/close-pr":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                try:
+                    close_pr(b["repo"], int(b["number"]), str(b.get("comment") or ""))
+                    return self.send_json({"ok": True})
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
             if route == "/api/github/label":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or b.get("kind") not in ("pr", "issue") or int(b.get("number", 0)) <= 0:

@@ -51,6 +51,20 @@ def review_pr(repo, number, action, body):
     audit({**entry, "ok": True})
 
 
+def close_pr(repo, number, comment):
+    """Close a pull request without merging, with an optional comment."""
+    cmd = ["gh", "pr", "close", str(number), "-R", repo]
+    if comment.strip():
+        cmd.append(f"--comment={comment.strip()[:20000]}")
+    entry = {"repo": repo, "kind": "pr", "number": number, "action": "close_pr", "body": comment[:20000], "user": github_user()}
+    try:
+        run(cmd, timeout=60)
+    except Exception as e:  # noqa: BLE001
+        audit({**entry, "ok": False, "error": str(e)[:300]})
+        raise
+    audit({**entry, "ok": True})
+
+
 def add_labels(repo, kind, number, labels):
     labels = [l for l in dict.fromkeys(labels) if l in SUGGEST_LABELS]
     if not labels:

@@ -54,6 +54,21 @@ async function approveWorkflows(n){
     pollEvents();await loadActions();await loadWorkflows(S.items[S.sel])}
   catch(e){toast(e.message)}
 }
+async function closePr(n){
+  const pr=S.reports["pr"+n]?.report;if(!pr)return;
+  const r=await actionModal({title:`Close PR #${n} without merging`,intro:`This closes the PR on GitHub as ${S.user||"you"} and posts the comment below. Edit it first if you like.`,
+    label:"Closing comment",optional:true,text:pr.review_comment||"",confirm:"Close PR"});
+  if(!r)return;
+  try{await post("/api/github/close-pr",{repo:repo(),number:n,comment:r.text});pollEvents();await loadActions();renderDetail()}catch(e){toast(e.message)}
+}
+async function sendConflictNote(n){
+  const rb=S.reports["pr"+n]?.meta?.rebase;if(!rb||!rb.comment)return;
+  const r=await actionModal({title:`Tell the author of PR #${n} about the conflict`,label:"Comment",text:rb.comment,confirm:"Post comment",
+    intro:`This posts a comment on the PR on GitHub as ${S.user||"you"}. It does not approve or request changes. Edit it first if you like.`});
+  if(!r)return;
+  try{await post("/api/github/review",{repo:repo(),number:n,action:"comment",body:r.text});pollEvents();await loadActions();renderDetail()}catch(e){toast(e.message)}
+}
+
 /* ----- suggested labels (an action the maintainer confirms) ----- */
 function labelsHTML(kind,n,R,current){
   const done=new Set(S.actions.filter(a=>a.action==="label"&&a.kind===kind&&a.number===n).flatMap(a=>a.labels||[])),have=new Set(current||[]);

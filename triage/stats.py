@@ -120,7 +120,7 @@ def stats(days=0, with_outcomes=True):
            "actions": {"closed": {"total": cnt["close"], "not_planned": closes["not_planned"],
                                   "duplicate": closes["duplicate"], "completed": closes["completed"]},
                        "approved": cnt["approve"], "commented": cnt["comment"], "changes_requested": cnt["request_changes"],
-                       "workflows": cnt["approve_workflows"], "branches": cnt["update_branch"], "labels": cnt["label"],
+                       "workflows": cnt["approve_workflows"], "prs_closed": cnt["close_pr"], "branches": cnt["update_branch"], "labels": cnt["label"],
                        "items": len({(a["repo"], a["number"]) for a in a_in})},
            "cost": sum(r.get("cost") or 0 for r in runs), "outcomes": None}
     daily = []

@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 ISSUE = dict(repo="o/r", number=1, head="/w/head", limit=100, labels="- a: b", meta="{}")
-PR = dict(ISSUE, base="/w/base", preface="", head_note="(cwd)", diff="", gate="G", feedback="{}", issue="{}")
+PR = dict(ISSUE, base="/w/base", preface="", head_note="(cwd)", diff="", gate="G", feedback="{}", issue="{}",
+          rebase="R", trivial_hint="H")
 
 
 class PromptTests(unittest.TestCase):

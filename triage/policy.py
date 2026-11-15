@@ -34,3 +34,33 @@ def enforce_gate(kind, report, gate, rel_full, job):
             log(job, "step", f"Verdict lowered from merge to needs_human: {why}")
     if kind == "pr" and report.get("verdict") != "merge" and report.get("review_action") == "approve":
         report["review_action"] = "comment"
+
+
+def enforce_conflict(report, rebase, job):
+    """A PR that conflicts with its base branch cannot be merged as it is."""
+    if not report or not rebase or rebase.get("status") != "conflict":
+        return
+    if report.get("verdict") == "merge":
+        report["verdict_reason"] = f"The branch has merge conflicts with {rebase['base']}. " + report.get("verdict_reason", "")
+        report["verdict"] = "needs_changes"
+        log(job, "step", "Verdict lowered from merge to needs_changes: the branch has merge conflicts")
+    if report.get("review_action") == "approve":
+        report["review_action"] = "comment"
+
+
+def enforce_meaningful(report, nature, job, closing_comment):
+    """A diff that only changes comments or blank lines is suggested for closing."""
+    if not report:
+        return
+    mc = report.get("meaningful_change") or {}
+    if nature and nature.get("trivial") and mc.get("verdict") != "no":
+        mc = report["meaningful_change"] = {"verdict": "no", "note": "Only comments or blank lines changed (checked by the app)."}
+    if mc.get("verdict") == "no" and report.get("verdict") != "close":
+        report["verdict_reason"] = "No meaningful change. " + report.get("verdict_reason", "")
+        report["verdict"] = "close"
+        if not report.get("review_comment"):
+            report["review_comment"] = closing_comment
+        log(job, "step", "Verdict changed to close: the change has no meaningful effect")
+    if report.get("verdict") == "close" and report.get("review_action") == "approve":
+        report["review_action"] = "comment"
+

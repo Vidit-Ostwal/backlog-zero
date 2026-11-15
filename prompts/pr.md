@@ -4,7 +4,8 @@
 - BASE worktree (target branch, without the PR): {base}
 
 {gate}
-Answer these four questions tersely, with evidence:
+Branch state (computed by the app): {rebase}
+Answer these questions tersely, with evidence:
 1. MINIMAL? Is the diff the smallest change that solves the problem? List unrelated edits (refactors, formatting,
    drive-by fixes, extra files) in minimal.unrelated_changes.
 2. SOLVES THE ISSUE? Using the linked issue below and your own reading of the code, does the PR fix the reported
@@ -21,6 +22,10 @@ Answer these four questions tersely, with evidence:
    thread or requested change, check the current code in the HEAD worktree and list in prior_feedback.unaddressed
    what is still not addressed (empty list if all is addressed or there is nothing). If a person requested changes that
    are still open, the verdict cannot be merge. Automated reviewers (bots) can be wrong: verify their claims.
+6. MEANINGFUL CHANGE? Does the diff change behavior, fix a defect, add a capability or improve something that matters, or is it
+   only comments, formatting, whitespace, renames or similar with no effect? The app's hint from the diff: {trivial_hint}. Give your
+   judgement in meaningful_change (yes / no / unclear) with a one-sentence note. If it is "no", set verdict=close and write
+   review_comment as a short, polite closing comment that says why (thank the author, no accusation).
 Also assess impact, risks and whether it is safe to merge.
 review_comment is the GitHub review we would post, written to the author: friendly and specific, markdown, max 8
 lines. Say what is good, what must change (cite file and line), and what you verified (tests on base vs HEAD). Do not
@@ -29,7 +34,7 @@ needs_changes with concrete fixes; otherwise comment. A test that passes on both
 the fix: say so.
 verdict: merge = passes the size gate, minimal enough, solves the issue, the issue's test passes on HEAD, tests
 sufficient or only minor gaps (a PR that FAILS the size gate must never be `merge`); needs_changes = specific fixable problems (not minimal, partial fix, weak tests); needs_human = needs a
-maintainer judgement; close = superseded/invalid/duplicate; needs_info = cannot judge.
+maintainer judgement; close = superseded, invalid, duplicate or no meaningful change; needs_info = cannot judge.
 
 suggested_labels is a SUGGESTED ACTION for the maintainer (the app shows an "Add label" button and never applies a
 label by itself). Suggest a label only when it clearly applies and the item does not already have it (its labels are in

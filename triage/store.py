@@ -95,10 +95,12 @@ def audit(entry):
                "comment": f"Commented on PR #{n}", "request_changes": f"Requested changes on PR #{n}",
                "approve_workflows": f"Approved {len(entry.get('runs') or [])} workflow runs for PR #{n}",
                "update_branch": f"Updated the branch of PR #{n} ({'rebased on' if entry.get('method') == 'rebase' else 'merged'} {entry.get('base', 'main')})",
-               "label": f"Added {', '.join(entry.get('labels') or [])} to {'issue' if isissue else 'PR'} #{n}"}.get(a, f"{a} on #{n}")
+               "label": f"Added {', '.join(entry.get('labels') or [])} to {'issue' if isissue else 'PR'} #{n}",
+               "close_pr": f"Closed PR #{n} without merging"}.get(a, f"{a} on #{n}")
     err_text = {"close": f"Could not close issue #{n}", "approve_workflows": f"Could not approve the workflows of PR #{n}",
                 "update_branch": f"Could not update the branch of PR #{n}",
-                "label": f"Could not add the label to {'issue' if isissue else 'PR'} #{n}"}.get(
+                "label": f"Could not add the label to {'issue' if isissue else 'PR'} #{n}",
+                "close_pr": f"Could not close PR #{n}"}.get(
         a, f"Could not post the review on PR #{n}")
     notify("action", ok_text if ok else err_text, (entry.get("body") or "")[:140] if ok else entry.get("error", ""),
            "ok" if ok else "error", repo=repo, issue=n if isissue else None, pr=None if isissue else n)

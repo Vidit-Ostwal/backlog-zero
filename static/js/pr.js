@@ -1,4 +1,5 @@
 /* Pull requests: the compact list, the review page, check tiles, existing review comments, newer commits. */
+const MEAN_T={yes:["Yes","ok"],no:["No meaningful change","bad"],unclear:["Unclear","warn"]};
 const MIN_T={yes:["Yes, minimal","ok"],mostly:["Mostly minimal","warn"],no:["Not minimal","bad"]};
 const SOLVE_T={yes:["Fixes the issue","ok"],partially:["Fixes it partly","warn"],no:["Does not fix it","bad"],unknown:["Could not tell","mute"],not_applicable:["No linked issue","mute"]};
 const SUFF_T={yes:["Tests are sufficient","ok"],partial:["Tests cover it partly","warn"],no:["Tests are not enough","bad"],none_added:["No tests added","bad"]};
@@ -14,6 +15,7 @@ function checksHTML(pr,g){
   const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
   return `<div class="cks">
    ${g?tile("Size gate",bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad"),`<b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}.<div class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.${pr.gate_downgraded?" The verdict was lowered because of this gate.":""}</div>`):""}
+   ${pr.meaningful_change?tile("Meaningful change",bdg(...(MEAN_T[pr.meaningful_change.verdict]||[pr.meaningful_change.verdict,"mute"])),mdLite(pr.meaningful_change.note||"")):""}
    ${tile("Minimal change",bdg(...mt),`${m.note?mdLite(m.note):""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
    ${tile("Fixes the issue",bdg(...st)+(s.issue?`<span class="mut">#${s.issue}</span>`:""),mdLite(s.evidence))}
    ${tile("The issue's test",t.ran==="yes"?bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")+bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")+(good?bdg("Proves the fix","ok"):""):bdg("Not run","warn"),mdLite(t.evidence))}
@@ -55,6 +57,16 @@ function latestHTML(p,r2){
   const reviewed=r2?.meta?.head_sha&&p.head&&r2.meta.head_sha===p.head;
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">Latest commit <code>${esc(c.sha)}</code> ${esc(c.subject)}, ${esc(c.author||"unknown")}, ${ago(c.date)} ago${reviewed?" (this is the commit that was reviewed)":""}</div>`;
 }
+function rebaseBanner(p,r2){   // what the app did before the review: the branch state against the latest base branch
+  const r=r2?.meta?.rebase;if(!r)return"";
+  if(r.status==="conflict")return `<div class="oldban" style="margin-top:12px"><div><b>Merge conflict with ${esc(r.base)}.</b> The branch could not be rebased onto the latest ${esc(r.base)} (${esc(r.base_sha)}), so it was reviewed as submitted. Conflicting files: ${r.files.map(f=>`<code>${esc(f)}</code>`).join(", ")}.
+    <div class="assess" style="margin-top:8px;white-space:pre-wrap">${esc(r.comment||"")}</div>
+    ${p.state==="OPEN"&&r.comment?`<div class="vact"><button class="btn primary" data-conflict="${p.number}">Send this to the author</button></div>`:""}</div></div>`;
+  const t={up_to_date:`Reviewed on the latest ${r.base} (${r.base_sha}).`,
+           rebased:`Reviewed after a local rebase onto the latest ${r.base} (${r.base_sha}), ${r.behind} commit${r.behind===1?"":"s"} newer than the PR was. Nothing was pushed.`,
+           error:`The branch could not be rebased onto ${r.base}, so it was reviewed as submitted.`}[r.status];
+  return t?`<div class="oldban soft" style="margin-top:12px">${t}</div>`:"";
+}
 function sinceHTML(p,r2){
   if(!moved(p,r2))return"";                       // only when a review has been run and the PR moved on
   const d=S.since[p.number],old=r2.meta.head_sha.slice(0,9),m=r2.meta.gate,g=p.gate;
@@ -81,7 +93,7 @@ function wfBanner(p){
   const names=[...new Set(w.runs.map(r=>r.name))];
   return `<div class="wf"><span><b>${w.runs.length} workflow run${w.runs.length>1?"s are":" is"} waiting for approval.</b> ${esc(names.join(", "))}</span><button class="btn sm" data-wf="${p.number}" title="Let GitHub run this PR's CI">Approve and run workflows</button></div>`;
 }
-const ACT={update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
+const ACT={close_pr:"closed",update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
 const lastAction=(kind,n)=>[...S.actions].reverse().find(a=>a.kind===kind&&a.number===n);
 function reviewBtns(p,pr){
   const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
@@ -98,7 +110,7 @@ function prRow(p){
     <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span><span>${relOf(p)}</span><span>Updated ${ago(p.updatedAt)} ago</span></div>
-      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
@@ -115,12 +127,12 @@ function prReviewHTML(it,p){
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
     <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
     <div class="bar">${acts}${term}${upd}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
-  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${sinceHTML(p,r2)}${wfBanner(p)}`;
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
   h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
     <p style="margin-top:6px">${mdLite(pr.summary)}</p>
-    ${open&&pr.review_comment?`<div class="vact">${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
+    ${open&&pr.review_comment?`<div class="vact">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
     ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
   ${labelsHTML("pr",p.number,pr,[])}
   ${checksHTML(pr,p.gate)}

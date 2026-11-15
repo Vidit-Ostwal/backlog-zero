@@ -8,7 +8,8 @@ from .feedback import feedback_for_prompt, pr_feedback
 from .gate import gate_text
 from .github_read import issue_context, item_state, label_help, pr_gate, related_for_issue
 from .gitrepo import _git, add_worktree, default_branch, drop_worktree, ensure_clone, ensure_session_dir, freshness, session_extra_dirs, sync_session_checkout
-from .policy import enforce_feedback, enforce_gate
+from .branch import CLOSING_COMMENT, conflict_comment, diff_nature, nature_text, rebase_onto, rebase_text
+from .policy import enforce_conflict, enforce_feedback, enforce_gate, enforce_meaningful
 from .prompts import PREFACE_SAME, PROMPT_CHAT, PROMPT_ISSUE, PROMPT_PR, PROMPT_REFRESH
 from .schemas import ISSUE_SCHEMA, PR_SCHEMA
 from .shell import run
@@ -195,7 +196,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             head_dir, base_dir = wt_dir / f"{key}-head", wt_dir / f"{key}-base"
             strip = [(str(head_dir) + "/", ""), (str(base_dir) + "/", "base/")]
             cwd, cwd_ref = head_dir, "origin/HEAD"
-            gate, rel_full, fb = None, [], None
+            gate, rel_full, fb, rebase, nature = None, [], None, None, None
             if kind == "pr":
                 meta = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json",
                                        "title,body,author,baseRefName,headRefOid,files,additions,deletions,labels,"
@@ -207,6 +208,21 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 wts.append(head_dir)
                 add_worktree(clone, repo, base_dir, f"origin/{meta['baseRefName']}")
                 wts.append(base_dir)
+                base_ref = f"origin/{meta['baseRefName']}"
+                try:
+                    log(job, "step", f"Rebasing the PR onto the latest {base_ref} (locally, nothing is pushed)")
+                    rebase = rebase_onto(head_dir, base_ref)
+                    if rebase["status"] in ("up_to_date", "rebased"):
+                        diff = run(["git", "diff", f"{base_ref}...HEAD"], cwd=head_dir, check=False, timeout=120).stdout[:60000] or diff
+                    log(job, "step", {"up_to_date": f"Already up to date with {base_ref}",
+                                      "rebased": f"Rebased onto {base_ref} ({rebase['base_sha']}), {rebase['behind']} commits newer",
+                                      "conflict": f"Merge conflict with {base_ref} in {len(rebase.get('files', []))} files",
+                                      "error": "Could not rebase; reviewing the PR as submitted"}[rebase["status"]])
+                except Exception:  # noqa: BLE001
+                    rebase = None
+                nature = diff_nature(diff)
+                if rebase and rebase["status"] == "conflict":
+                    rebase["comment"] = conflict_comment((meta.get("author") or {}).get("login", "there"), rebase["base"], rebase["files"])
                 meta["comments"] = [{"author": (c.get("author") or {}).get("login"), "body": c.get("body", "")[:1500]}
                                     for c in meta.get("comments", [])[-10:]]
                 if sid_resume:
@@ -235,7 +251,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 prompt = PROMPT_PR.format(repo=repo, number=number, head=head_dir, base=base_dir, preface=preface,
                                           head_note=head_note, meta=json.dumps(meta, indent=1)[:20000], diff=diff,
                                           gate="Size gate (computed by the app, not by you): " + gate_text(gate), feedback=feedback_for_prompt(fb),
-                                          labels=label_help(repo),
+                                          labels=label_help(repo), rebase=rebase_text(rebase, meta["baseRefName"]),
+                                          trivial_hint=nature_text(nature),
                                           issue=json.dumps(ctx, indent=1)[:12000] if ctx else "No linked issue was found.")
                 parent = (ctx or {}).get("issue_number") or parent
                 job["issue"] = parent
@@ -284,6 +301,10 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             enforce_gate(kind, report, gate, rel_full, job)
             if kind == "pr":
                 enforce_feedback(report, fb, job)
+                enforce_conflict(report, rebase, job)
+                enforce_meaningful(report, nature, job, CLOSING_COMMENT)
+                if rebase and rebase["status"] == "conflict" and report and "conflict" not in (report.get("review_comment") or "").lower():
+                    report["review_comment"] = ((report.get("review_comment") or "").rstrip() + "\n\n" + rebase["comment"]).strip()
             u = (final or {}).get("usage") or {}
             tokens = {"input": u.get("input_tokens", 0), "output": u.get("output_tokens", 0),
                       "cache_read": u.get("cache_read_input_tokens", 0), "cache_creation": u.get("cache_creation_input_tokens", 0)}
@@ -304,7 +325,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                          "duration_s": round(time.time() - t0),
                          "cost_usd": (final or {}).get("total_cost_usd"), "tokens": tokens,
                          "turns": (final or {}).get("num_turns"), "session_id": sid, "mode": mode,
-                         "parent_issue": parent, "cwd": str(cwd), "cwd_ref": cwd_ref, "gate": gate,
+                         "parent_issue": parent, "cwd": str(cwd), "cwd_ref": cwd_ref, "gate": gate, "rebase": rebase, "nature": nature,
                          "main_sha": main_sha, "related_states": {p["number"]: p["state"] for p in rel_full}},
             }, indent=1))
             hist = DATA / "history" / key
