@@ -186,12 +186,12 @@ function decisionHTML(p,pr,open,done,bi){
   return `<section class="decide" id="decide"><h3>Your decision</h3>
     ${pr?"":`<p class="mut" style="margin:-6px 0 12px">Claude has not reviewed this PR. You can decide without a review: the comment boxes start empty, and nothing is checked for you.</p>`}
     <div class="dgrid"><div class="dacts">
-      <button class="btn ${pri("approve")}" data-decide="auto:${p.number}" ${off} title="${esc(why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}">Approve and enable auto-merge</button>
-      <button class="btn" data-decide="now:${p.number}" ${nowOff} title="${esc(nowWhy)}">Approve and merge</button>
-      <button class="btn" data-decide="approve:${p.number}" ${off} title="${esc(why||"Approve on GitHub and leave the merge to someone else")}">Approve only</button>
-      <button class="btn ${pri("request_changes")}" data-rv="request_changes" data-p="${p.number}" title="Ask the author for changes">Request changes</button>
-      ${pr?.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}
-      ${held>0&&CFG.approve_ci?`<button class="btn" data-wf="${p.number}" title="Only let CI run, without approving the PR">Approve workflow runs only</button>`:""}
+      ${abtn(`pr:${p.number}:auto`,"Approve and enable auto-merge",`data-decide="auto:${p.number}" ${off}`,pri("approve"),why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}
+      ${abtn(`pr:${p.number}:now`,"Approve and merge",`data-decide="now:${p.number}" ${nowOff}`,"",nowWhy)}
+      ${abtn(`pr:${p.number}:approve`,"Approve only",`data-decide="approve:${p.number}" ${off}`,"",why||"Approve on GitHub and leave the merge to someone else")}
+      ${abtn(`pr:${p.number}:request_changes`,"Request changes",`data-rv="request_changes" data-p="${p.number}"`,pri("request_changes"),"Ask the author for changes")}
+      ${pr?.verdict==="close"?abtn(`pr:${p.number}:close`,"Close PR on GitHub",`data-closepr="${p.number}"`,"primary"):""}
+      ${held>0&&CFG.approve_ci?abtn(`pr:${p.number}:wf`,"Approve workflow runs only",`data-wf="${p.number}"`,"","Only let CI run, without approving the PR"):""}
     </div>
     <div class="dsheet"><div class="dsh">Approve and enable auto-merge does this, in order</div><ol>${sheet}</ol>
       <p class="mut">${ciPolicy(S.ci[p.number],p.number)} Nothing is sent to GitHub until you confirm.</p></div></div>

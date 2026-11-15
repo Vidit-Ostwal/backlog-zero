@@ -96,3 +96,11 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 .tabs.ltabs{margin:6px 0 2px}.tabs.ltabs .tab{padding:6px 12px}
 .listpane.planner .search,.listpane.planner .lrow,.listpane.planner .lf{display:none}
 .plrow{width:100%;border:0;text-align:left;cursor:pointer}.plrow:hover,.plrow[aria-pressed=true]{background:var(--accentbg);color:var(--ink)}.plrow .ct{background:var(--line2);border-radius:99px;padding:0 7px;font-size:12px;color:var(--ink2)}
+/* a human action as progress on its button: it fills while the steps run, then turns green */
+@property --p{syntax:"<percentage>";inherits:false;initial-value:0%}
+.btn.actb{--p:0%;--c:var(--accent);transition:--p var(--t,.4s) ease-out,background-color .25s,border-color .25s,color .25s}
+.btn.actb.run,.btn.actb.done,.btn.actb.fail{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 30%,var(--surface)) var(--p),var(--surface) var(--p));color:var(--ink);border-color:var(--c);opacity:1}
+.btn.actb.done{--c:var(--merge)}.btn.actb.fail{--c:var(--bad)}
+.btn.actb.run:disabled,.btn.actb.done:disabled,.btn.actb.fail:disabled{opacity:1}
+.btn.actb.done .i{color:var(--merge)}.btn.actb.fail .i{color:var(--bad)}
+@media(prefers-reduced-motion:reduce){.btn.actb{transition:none}}

@@ -17,13 +17,45 @@ function actionModal(o){
   });
 }
 async function loadActions(){try{S.actions=await api(`/api/actions?repo=${encodeURIComponent(repo())}&kind=issue`)}catch{}}
+/* ----- a human action shown as progress on its own button -----
+   The button fills as each step finishes, shows the step it is on, and turns green when the last one is done. */
+const ACTS={};
+const actGroup=k=>k.split(":").slice(0,2).join(":");
+function abtn(key,label,attrs="",cls="",title=""){
+  const a=ACTS[key],other=!a&&Object.keys(ACTS).some(k=>k!==key&&actGroup(k)===actGroup(key));
+  const inner=a?`${a.state==="run"?'<span class="spin"></span>':ic(a.state==="done"?"check":"x",14)}<span class="al">${esc(a.label)}</span>`:`<span class="al">${esc(label)}</span>`;
+  return `<button class="btn actb ${cls}${a?" "+a.state:""}" data-act="${esc(key)}" style="--p:${a?a.pct:0}%;--t:${a?a.t:".4s"}" ${attrs} ${other||a?.state==="run"?"disabled":""} ${title?`title="${esc(title)}"`:""}>${inner}</button>`;
+}
+function setAct(key,a){
+  ACTS[key]=a;
+  $$("[data-act]").forEach(el=>{
+    if(el.dataset.act===key){
+      el.classList.remove("run","done","fail");el.classList.add(a.state);el.style.setProperty("--t",a.t);el.style.setProperty("--p",a.pct+"%");
+      el.innerHTML=`${a.state==="run"?'<span class="spin"></span>':ic(a.state==="done"?"check":"x",14)}<span class="al">${esc(a.label)}</span>`;el.disabled=a.state==="run";
+    }else if(actGroup(el.dataset.act)===actGroup(key))el.disabled=true;   // one action at a time per item
+  });
+}
+// steps: [[label while running, async function]]. The bar creeps through the current step and jumps when it finishes.
+async function runSteps(key,steps,doneLabel){
+  const n=steps.length;
+  try{
+    for(let i=0;i<n;i++){
+      setAct(key,{state:"run",label:steps[i][0],pct:(i+.9)/n*100,t:"9s"});
+      await steps[i][1]();
+      setAct(key,{state:"run",label:steps[i][0],pct:(i+1)/n*100,t:".35s"});
+      if(i<n-1)await sleep(150);
+    }
+    setAct(key,{state:"done",label:doneLabel,pct:100,t:".3s"});await sleep(1300);
+  }catch(e){setAct(key,{state:"fail",label:"Did not finish",pct:ACTS[key]?.pct||0,t:".2s"});await sleep(1600);delete ACTS[key];renderDetail();throw e}
+  delete ACTS[key];renderDetail();
+}
 const post=(path,body)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 async function closeIssue(it,R){
   const r=await actionModal({title:`Close issue #${it.number}`,intro:`This closes the issue on GitHub as ${S.user||"you"} and posts the comment below. Edit it first if you like.`,
     reasons:[["not_planned","Not planned"],["duplicate","Duplicate"],["completed","Completed"]],reason:R.close_reason&&R.close_reason!=="none"?R.close_reason:"not_planned",
     label:"Closing comment",optional:true,text:R.reply_draft||"",confirm:"Close issue"});
   if(!r)return;
-  try{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text});
+  try{await runSteps(`issue:${it.number}:close`,[["Closing",async()=>{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text})}]],"Issue closed");
     pollEvents();loadActions();
     const i=S.items.indexOf(it);if(i>=0){S.items.splice(i,1);S.total=Math.max(0,S.total-1);renderList();S.sel=-1;if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}
   }catch(e){toast(e.message)}
@@ -37,7 +69,8 @@ async function postReview(n,action){
   const r=await actionModal({title:L[1],intro:`This posts a GitHub review on PR #${n} as ${S.user||"you"}. It can't be undone from here. Edit the text first if you like.${action==="approve"?ciWarn(n):""}`,
     label:"Review comment",optional:action==="approve",text:pr.review_comment||"",confirm:L[0]});
   if(!r)return;
-  try{await post("/api/github/review",{repo:repo(),number:n,action,body:r.text});pollEvents();await loadActions();renderDetail()}
+  try{await runSteps(`pr:${n}:${action}`,[[action==="approve"?"Approving":"Requesting changes",async()=>{await post("/api/github/review",{repo:repo(),number:n,action,body:r.text});pollEvents()}]],action==="approve"?"Approved":"Changes requested");
+    await loadActions();renderDetail()}
   catch(e){toast(e.message)}
 }
 async function loadWorkflows(it){
@@ -53,8 +86,8 @@ async function approveWorkflows(n){
   const r=await actionModal({title:`Approve and run workflows for PR #${n}`,noText:true,confirm:"Approve and run",
     intro:`This lets GitHub run ${w.runs.length} workflow run${w.runs.length>1?"s":""} (${names.join(", ")}) on commit ${w.head.slice(0,9)} as ${S.user||"you"}. The PR author's code will execute in CI, so approve only after you have looked at the changes.${warns.length?"\n\nHeads up: "+warns.join(" "):""}`});
   if(!r)return;
-  try{const d=await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});
-    pollEvents();await loadActions();await loadWorkflows(S.items[S.sel]);loadCI(n)}
+  try{await runSteps(`pr:${n}:wf`,[["Approving runs",async()=>{await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});pollEvents()}]],"Runs approved");
+    await loadActions();await loadWorkflows(S.items[S.sel]);loadCI(n)}
   catch(e){toast(e.message)}
 }
 async function closePr(n){
@@ -62,7 +95,7 @@ async function closePr(n){
   const r=await actionModal({title:`Close PR #${n} without merging`,intro:`This closes the PR on GitHub as ${S.user||"you"} and posts the comment below. Edit it first if you like.`,
     label:"Closing comment",optional:true,text:pr.review_comment||"",confirm:"Close PR"});
   if(!r)return;
-  try{await post("/api/github/close-pr",{repo:repo(),number:n,comment:r.text});pollEvents();await loadActions();renderDetail()}catch(e){toast(e.message)}
+  try{await runSteps(`pr:${n}:close`,[["Closing",async()=>{await post("/api/github/close-pr",{repo:repo(),number:n,comment:r.text});pollEvents()}]],"PR closed");await loadActions();renderDetail()}catch(e){toast(e.message)}
 }
 async function sendConflictNote(n){
   const rb=S.reports["pr"+n]?.meta?.rebase;if(!rb||!rb.comment)return;
@@ -77,7 +110,7 @@ function labelsHTML(kind,n,R,current){
   const done=new Set(S.actions.filter(a=>a.action==="label"&&a.kind===kind&&a.number===n).flatMap(a=>a.labels||[])),have=new Set(current||[]);
   const list=((R&&R.suggested_labels)||[]).filter(x=>!have.has(x.label)&&!done.has(x.label));
   if(!list.length)return"";
-  return `<div class="sugl"><div class="nh">Suggested labels</div>${list.map(x=>`<div class="sugi"><span class="bdg human">${esc(x.label)}</span><span class="sugr">${mdLite(x.reason)}</span><button class="btn sm" data-addlabel="${kind}:${n}:${esc(x.label)}">Add label</button></div>`).join("")}</div>`;
+  return `<div class="sugl"><div class="nh">Suggested labels</div>${list.map(x=>`<div class="sugi"><span class="bdg human">${esc(x.label)}</span><span class="sugr">${mdLite(x.reason)}</span>${abtn(`${kind}:${n}:label:${x.label}`,"Add label",`data-addlabel="${kind}:${n}:${esc(x.label)}"`,"sm")}</div>`).join("")}</div>`;
 }
 async function addLabel(kind,n,label){
   const it=S.items[S.sel],R=kind==="issue"?S.reports["issue"+n+(S.viewTs[n]?"@"+S.viewTs[n]:"")]?.report:S.reports["pr"+n]?.report;
@@ -85,7 +118,7 @@ async function addLabel(kind,n,label){
   const r=await actionModal({title:`Add the label \u201c${label}\u201d to ${what} #${n}`,noText:true,confirm:"Add label",
     intro:`This adds the label to the ${what} on GitHub as ${S.user||"you"}.${why?`\n\nWhy: ${why}`:""}`});
   if(!r)return;
-  try{await post("/api/github/label",{repo:repo(),kind,number:n,labels:[label]});pollEvents();await loadActions();
+  try{await runSteps(`${kind}:${n}:label:${label}`,[["Adding",async()=>{await post("/api/github/label",{repo:repo(),kind,number:n,labels:[label]})}]],"Label added");pollEvents();await loadActions();
     if(kind==="issue"&&it&&it.number===n&&!it.labels.includes(label)){it.labels.push(label);renderList()}
     renderDetail()}catch(e){toast(e.message)}
 }
@@ -146,23 +179,22 @@ async function decide(finish,n){
     intro:`As ${S.user||"you"}, in this order:\n${steps.map((x,i)=>`${i+1}. ${x[1]}`).join("\n")}\n\nIt stops at the first step that fails, and nothing after it is sent.${ciWarn(n)}`});
   if(!r)return;
   let head=bi?.head||p.head;
+  const todo=[];
+  if(behind)todo.push([`Rebasing on ${bi.base}`,async()=>{
+    await post("/api/github/update-branch",{repo:repo(),number:n,method:"rebase",head});pollEvents();
+    let moved=false;
+    for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==head;if(moved)head=nb.head}
+    await refreshRelated(it);loadCI(n);
+    if(!moved)throw new Error("GitHub is still updating the branch, so nothing was approved. Try again once it finishes.");
+    await sleep(3000)}]);
+  if(CFG.approve_ci&&(behind||S.wf[n]?.runs?.length))todo.push(["Approving workflow runs",async()=>{
+    await loadWorkflows(it);const w=S.wf[n];
+    if(w?.runs?.length){await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});pollEvents();loadCI(n)}}]);
+  todo.push(["Approving",async()=>{await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents()}]);
+  if(merging)todo.push([finish==="auto"?"Enabling auto-merge":"Merging",async()=>{await post("/api/github/merge",{repo:repo(),number:n,method:r.reason,head,auto:finish==="auto"});pollEvents()}]);
   try{
-    if(behind){
-      await post("/api/github/update-branch",{repo:repo(),number:n,method:"rebase",head});pollEvents();
-      let moved=false;
-      for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==head;if(moved)head=nb.head}
-      await refreshRelated(it);loadCI(n);
-      if(!moved){toast("GitHub is still updating the branch, so nothing was approved. Try again once it finishes.");return}
-      await sleep(3000);
-    }
-    if(CFG.approve_ci&&(behind||S.wf[n]?.runs?.length)){
-      await loadWorkflows(it);const w=S.wf[n];
-      if(w?.runs?.length){await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});pollEvents();loadCI(n)}
-    }
-    await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents();
-    if(merging)await post("/api/github/merge",{repo:repo(),number:n,method:r.reason,head,auto:finish==="auto"});
-    pollEvents();await loadActions();await refreshRelated(it);renderDetail();
-    toast(finish==="approve"?"Approved":finish==="auto"?"Approved. Auto-merge is on":"Approved and merged")
+    await runSteps(`pr:${n}:${finish}`,todo,finish==="approve"?"Approved":finish==="auto"?"Auto-merge enabled":"Approved and merged");
+    await loadActions();await refreshRelated(it);renderDetail()
   }catch(e){await loadActions();renderDetail();toast(e.message)}
 }
 async function updateBranch(method,n){
@@ -205,6 +237,7 @@ async function setAside(it){
   const r=await actionModal({title:`Set aside issue #${it.number}`,intro:"It leaves your issue list and waits in Planned for later until you move it back. Only you see this: nothing changes on GitHub.",
     reasons:[["no_action","Requires no action"],["later","Planned for later"]],reason:"no_action",reasonLabel:"Why",label:"Note",optional:true,text:"",confirm:"Set aside"});
   if(!r)return;
+  try{await runSteps(`issue:${it.number}:aside`,[["Setting aside",async()=>{await post("/api/planner",{repo:repo(),number:it.number,tag:r.reason,note:r.text})}]],"Set aside")}catch(e){toast(e.message);return}
   await savePlan(it,r.reason,r.text);toast("Set aside in Planned for later");
 }
 async function savePlan(it,tag,note){
