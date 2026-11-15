@@ -5,7 +5,7 @@ Approving runs the PR author's code in CI, so it is off by default and limited t
 import json
 import time
 
-from .config import CI_POLL_MIN, DATA
+from .config import APPROVE_CI, CI_POLL_MIN, DATA
 from .github_read import pr_ci
 from .github_write import approve_workflows
 from .state import ledger_lock
@@ -63,7 +63,7 @@ def check(repo, number, report=None, allow_approve=False):
     from .store import load_report
     c = pr_ci(repo, number)
     note = "" if c["pr_state"] == "OPEN" else "The PR is not open."
-    if c["state"] == "waiting" and allow_approve and auto_ci_enabled(repo) and c["pr_state"] == "OPEN":
+    if c["state"] == "waiting" and allow_approve and APPROVE_CI and auto_ci_enabled(repo) and c["pr_state"] == "OPEN":
         why = blocked_reason(repo, number, c["head"], report or load_report(key_for(repo, "pr", number)))
         if why:
             note = f"Not approved automatically: {why}."

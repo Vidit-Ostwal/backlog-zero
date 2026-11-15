@@ -39,7 +39,7 @@ async function jumpTo(kind,n,parent,tab){
     toast(`Opening issue #${issueN}…`);
     const it=await api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${issueN}`).catch(e=>{toast(e.message);return null});
     if(!it)return;
-    S.seq++;S.pin=true;S.items=[it];S.total=1;S.hasNext=false;S.page=0;S.cursors=[null];S.loading=false;S.sel=-1;renderList();x=0;
+    S.seq++;S.mode="issues";S.pin=true;S.items=[it];S.total=1;S.hasNext=false;S.page=0;S.cursors=[null];S.loading=false;S.sel=-1;renderList();x=0;
   }
   select(x,true);
   if(kind==="pr"){S.tab="prs";S.prView=n;loadChat("pr",n);loadFeedback(n);loadBranch(n)}else S.tab=tab||"analysis";

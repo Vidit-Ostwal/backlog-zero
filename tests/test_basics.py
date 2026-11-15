@@ -207,5 +207,25 @@ class BrandTests(unittest.TestCase):
         self.assertIn(config.APP_NAME, (ROOT / "static" / "index.html").read_text())   # the page default matches
 
 
+
+class PlannerTests(unittest.TestCase):
+    def test_set_aside_and_bring_back(self):
+        import tempfile
+        from pathlib import Path
+        from triage import store
+        old = store.PLANNER
+        store.PLANNER = Path(tempfile.mkdtemp()) / "planner.json"
+        try:
+            self.assertEqual(store.planner_list("o/r"), {})
+            e = store.planner_set("o/r", 7, "no_action", " waiting on upstream ")
+            self.assertEqual(e["7"]["tag"], "no_action")
+            self.assertEqual(e["7"]["note"], "waiting on upstream")
+            self.assertEqual(store.planner_list("o/other"), {})
+            with self.assertRaises(ValueError):
+                store.planner_set("o/r", 8, "bogus")
+            self.assertEqual(store.planner_set("o/r", 7, ""), {})
+        finally:
+            store.PLANNER = old
+
 if __name__ == "__main__":
     unittest.main()

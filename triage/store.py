@@ -81,6 +81,37 @@ def set_auto_ci(repo, on):
         SETTINGS.write_text(json.dumps(s, indent=1))
 
 
+# The planner: issues the user set aside by hand. Kept only on this machine; nothing is written to GitHub.
+PLANNER = DATA / "planner.json"
+PLAN_TAGS = {"no_action": "Requires no action", "later": "Revisit later"}
+
+
+def _planner_all():
+    try:
+        return json.loads(PLANNER.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def planner_list(repo):
+    return _planner_all().get(repo, {})
+
+
+def planner_set(repo, number, tag, note=""):
+    """Set an issue aside with a tag, or bring it back when the tag is empty."""
+    if tag and tag not in PLAN_TAGS:
+        raise ValueError("Pick one of the planner tags.")
+    with ledger_lock:
+        all_ = _planner_all()
+        mine = all_.setdefault(repo, {})
+        if tag:
+            mine[str(number)] = {"tag": tag, "note": (note or "").strip()[:500], "ts": time.strftime("%Y-%m-%d %H:%M")}
+        else:
+            mine.pop(str(number), None)
+        PLANNER.write_text(json.dumps(all_, indent=1))
+    return mine
+
+
 EVENTS = DATA / "events.jsonl"
 
 

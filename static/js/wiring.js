@@ -3,6 +3,7 @@
 $("#repo").onchange=()=>{S.reports={};loadActions();loadSync();load(true)};
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
+$("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner").onclick=()=>{if(S.mode!=="planner")showPlanner()};
 $("#next").onclick=()=>go(1);$("#prev").onclick=()=>go(-1);
 $("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
 $("#items").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.classList.contains("item"))select(+e.target.dataset.x)});
@@ -25,7 +26,7 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-upda],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
+  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
@@ -37,7 +38,7 @@ $("#detail").addEventListener("click",e=>{
   else if(d.upd){const a=d.upd.split(":");updateBranch(a[0],+a[1])}
   else if(d.ciauto!==undefined){toggleCIAuto()}
   else if(d.ci){loadCI(+d.ci);toast("Checking CI")}
-  else if(d.upda){const a=d.upda.split(":");updateAndApprove(a[0],+a[1])}
+  else if(d.decide){const a=d.decide.split(":");decide(a[0],+a[1])}
   else if(d.closepr){closePr(+d.closepr)}
   else if(d.conflict){sendConflictNote(+d.conflict)}
   else if(d.addlabel){const a=d.addlabel.split(":");addLabel(a[0],+a[1],a.slice(2).join(":"))}

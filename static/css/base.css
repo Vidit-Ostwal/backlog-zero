@@ -93,3 +93,5 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 .empty{padding:48px 24px;text-align:center;color:var(--mute)}.empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
 .error{padding:20px;color:var(--bad)}
 .spin{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:r .8s linear infinite;flex:none}@keyframes r{to{transform:rotate(360deg)}}
+.tabs.ltabs{margin:6px 0 2px}.tabs.ltabs .tab{padding:6px 12px}
+.listpane.planner .search,.listpane.planner .lrow,.listpane.planner .lf{display:none}

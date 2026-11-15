@@ -4,7 +4,7 @@ function actionModal(o){
   return new Promise(resolve=>{
     const m=$("#gmod");
     $("#gbody").innerHTML=`<h3>${esc(o.title)}</h3><p class="mut" style="margin:0 0 12px;white-space:pre-wrap">${esc(o.intro)}</p>
-    ${o.reasons?`<label class="mut" style="display:block;margin-bottom:4px">Reason</label><select id="greason">${o.reasons.map(r=>`<option value="${r[0]}" ${r[0]===o.reason?"selected":""}>${r[1]}</option>`).join("")}</select>`:""}
+    ${o.reasons?`<label class="mut" style="display:block;margin-bottom:4px">${esc(o.reasonLabel||"Reason")}</label><select id="greason">${o.reasons.map(r=>`<option value="${r[0]}" ${r[0]===o.reason?"selected":""}>${r[1]}</option>`).join("")}</select>`:""}
     ${o.noText?"":`<label class="mut" style="display:block;margin:12px 0 4px">${esc(o.label)}${o.optional?" (optional)":""}</label>
     <textarea id="gtext" rows="9">${esc(o.text||"")}</textarea>`}
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" id="gno">Cancel</button><button class="btn primary" id="gyes">${esc(o.confirm)}</button></div>`;
@@ -126,20 +126,44 @@ async function refreshRelated(it){
   const r=await api(`/api/issue-related?repo=${encodeURIComponent(repo())}&kind=issue&number=${it.number}`).catch(()=>null);
   if(r){it.related=r;if(S.items[S.sel]===it){renderDetail();loadSince(it)}}
 }
-// Bring the branch up to date, wait for GitHub to finish, then approve. Stops before approving if the update fails.
-async function updateAndApprove(method,n){
-  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n],pr=S.reports["pr"+n]?.report;if(!p||!bi||!pr)return;
-  const rb=method==="rebase";
-  const r=await actionModal({title:`${rb?"Rebase on":"Update with"} ${bi.base} and approve PR #${n}`,confirm:rb?"Rebase and approve":"Update and approve",label:"Approval comment",optional:true,text:pr.review_comment||"",
-    intro:`Two steps, as ${S.user||"you"}:\n1. ${rb?`Rebase the branch on ${bi.base}. This rewrites the author's commits with a force push, so their local copy must be reset.`:`Merge ${bi.base} into the branch. This adds one merge commit that the author has to pull.`}${bi.fork?" The PR comes from a fork and the author allowed maintainers to edit it.":""}\n2. Approve the PR once GitHub has finished.\n\nThe branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind and is at ${bi.head.slice(0,9)} now. If the update fails, nothing is approved.${ciWarn(n)}`});
+// One decision, all its steps: bring the branch up to date, let CI run, approve, then merge or turn on auto-merge.
+// finish: "approve" (just approve), "auto" (approve, GitHub merges when checks pass), "now" (approve and merge).
+const canUpdate=bi=>!!bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
+function planSteps(p,finish){   // [short line for the page, full line for the confirmation]
+  const bi=S.branch[p.number],held=S.wf[p.number]?.runs?.length||0,behind=canUpdate(bi);
+  return [behind&&[`Rebase on ${bi.base} (${bi.behind} behind)`,`Rebase the branch on ${bi.base} (${bi.behind} commit${bi.behind===1?"":"s"} behind). This force-pushes the author's commits.`],
+    CFG.approve_ci&&(held||behind)&&(held?[`Approve ${held} held workflow run${held===1?"":"s"}`,`Approve ${held} held workflow run${held===1?"":"s"} so CI can start.`]:["Approve the workflow runs, if GitHub holds any","Approve the workflow runs if GitHub holds them for the new commit."]),
+    ["Approve the PR","Approve the PR with the comment below."],
+    finish==="auto"&&["Enable auto-merge","Turn on auto-merge. GitHub merges it once the required checks pass. You do not wait for CI here."],
+    finish==="now"&&["Merge","Merge it now."]].filter(Boolean);
+}
+async function decide(finish,n){
+  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),pr=S.reports["pr"+n]?.report,bi=S.branch[n];if(!p||!pr)return;
+  const behind=canUpdate(bi),steps=planSteps(p,finish),merging=finish!=="approve";
+  const r=await actionModal({title:`${finish==="approve"?"Approve":finish==="auto"?"Approve and enable auto-merge for":"Approve and merge"} PR #${n}`,
+    confirm:finish==="approve"?"Approve":finish==="auto"?"Approve and enable auto-merge":"Approve and merge",label:"Approval comment",optional:true,text:pr.review_comment||"",
+    reasons:merging?[["squash","Squash and merge"],["merge","Create a merge commit"],["rebase","Rebase and merge"]]:null,reason:"squash",reasonLabel:"How to merge",
+    intro:`As ${S.user||"you"}, in this order:\n${steps.map((x,i)=>`${i+1}. ${x[1]}`).join("\n")}\n\nIt stops at the first step that fails, and nothing after it is sent.${ciWarn(n)}`});
   if(!r)return;
-  try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();
-    let moved=false;
-    for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==bi.head}
-    await refreshRelated(it);loadCI(n);
-    if(!moved){toast("GitHub is still updating the branch, so the approval was not sent. Approve once it finishes.");return}
-    await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents();await loadActions();renderDetail();toast("Branch updated and PR approved")
-  }catch(e){toast(e.message)}
+  let head=bi?.head||p.head;
+  try{
+    if(behind){
+      await post("/api/github/update-branch",{repo:repo(),number:n,method:"rebase",head});pollEvents();
+      let moved=false;
+      for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==head;if(moved)head=nb.head}
+      await refreshRelated(it);loadCI(n);
+      if(!moved){toast("GitHub is still updating the branch, so nothing was approved. Try again once it finishes.");return}
+      await sleep(3000);
+    }
+    if(CFG.approve_ci&&(behind||S.wf[n]?.runs?.length)){
+      await loadWorkflows(it);const w=S.wf[n];
+      if(w?.runs?.length){await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});pollEvents();loadCI(n)}
+    }
+    await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents();
+    if(merging)await post("/api/github/merge",{repo:repo(),number:n,method:r.reason,head,auto:finish==="auto"});
+    pollEvents();await loadActions();await refreshRelated(it);renderDetail();
+    toast(finish==="approve"?"Approved":finish==="auto"?"Approved. Auto-merge is on":"Approved and merged")
+  }catch(e){await loadActions();renderDetail();toast(e.message)}
 }
 async function updateBranch(method,n){
   const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n];if(!p||!bi)return;
@@ -154,4 +178,32 @@ async function updateBranch(method,n){
   try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();loadActions();
     for(let i=0;i<10;i++){await sleep(2500);const nb=await loadBranch(n);if(nb&&nb.head!==bi.head){await refreshRelated(it);loadCI(n);break}}   // GitHub updates in the background
   }catch(e){toast(e.message)}
+}
+
+/* ----- the planner: issues you set aside by hand (kept on this machine, nothing is written to GitHub) ----- */
+const PLAN_TAG={no_action:"Requires no action",later:"Revisit later"};
+async function showPlanner(){
+  const seq=++S.seq;S.mode="planner";S.sel=-1;S.pin=false;S.loading=true;$("#items").innerHTML=Array(4).fill('<div class="skel"></div>').join("");syncPager();
+  await loadPlanner();
+  const ents=Object.entries(planOf()).sort((a,b)=>b[1].ts.localeCompare(a[1].ts));
+  const got=await Promise.all(ents.map(([n])=>api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${n}`).catch(()=>null)));
+  if(seq!==S.seq)return;
+  Object.assign(S,{items:got.filter(Boolean),total:got.filter(Boolean).length,hasNext:false,page:0,cursors:[null],loading:false});
+  renderList();if(innerWidth>820&&S.items.length)select(0);else renderDetail();
+}
+function showIssues(){S.mode="issues";load(true)}
+async function setAside(it){
+  const cur=planOf()[it.number];
+  if(cur){await savePlan(it,"","");toast("Moved back to your issues");return}
+  const r=await actionModal({title:`Set aside issue #${it.number}`,intro:"It leaves your issue list and waits in the Planner tab until you move it back. Only you see this: nothing changes on GitHub.",
+    reasons:[["no_action","Requires no action"],["later","Revisit later"]],reason:"no_action",reasonLabel:"Why",label:"Note",optional:true,text:"",confirm:"Set aside"});
+  if(!r)return;
+  await savePlan(it,r.reason,r.text);toast("Set aside in the Planner");
+}
+async function savePlan(it,tag,note){
+  try{const d=await post("/api/planner",{repo:repo(),number:it.number,tag,note});S.plan[repo()]=d.entries;$("#plCount").textContent=Object.keys(d.entries).length||""}catch(e){toast(e.message);return}
+  const i=S.items.indexOf(it);
+  const leaves=S.mode==="planner"?!tag:!!tag;   // it moves to the other tab
+  if(leaves&&i>=0){S.items.splice(i,1);if(S.mode==="issues")S.total=Math.max(0,S.total-1);S.sel=-1;renderList();if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}
+  else{renderList();renderDetail()}
 }

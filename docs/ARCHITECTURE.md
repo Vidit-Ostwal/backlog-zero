@@ -86,7 +86,7 @@ send the commit the user was looking at and are refused if it changed.
 Read: `/api/config /auth /list /issue /issue-related /report /history /job /jobs /chat /events /stats /usage /storage
 /actions /gate /pr-feedback /pr-since /pr-branch /pr-states /workflows /checkout /sync-status`.
 Start work: `POST /api/analyze /chat /refresh /resume /sync /cleanup`.
-Change GitHub: `POST /api/github/close-issue /close-pr /review /label /update-branch /approve-workflows`.
+Change GitHub: `POST /api/github/close-issue /close-pr /review /label /update-branch /approve-workflows /merge`. Approving workflows is refused when `TRIAGE_APPROVE_CI_WORKFLOWS` is false.
 
 ## Front end (`static/`)
 
@@ -115,4 +115,4 @@ containers. Text from GitHub or Claude always goes through `esc()` first.
 - The prompts and defaults assume a Python project; other languages need the toolchain settings and probably prompt
   wording changes.
 - GitHub search returns at most 1,000 results per query.
-- The app has no merge button; merging is done on GitHub and counted afterwards in Impact.
+- Merging is offered only inside the PR decision panel, as the last step of "approve and merge" (now, or auto-merge once checks pass), and is counted afterwards in Impact.

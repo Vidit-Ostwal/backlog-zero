@@ -138,3 +138,40 @@ details.rvc{margin-top:8px}details.rvc summary{cursor:pointer;color:var(--accent
 .oldban{flex-wrap:wrap}.oldban.soft{background:var(--infobg);color:var(--info)}.dwrap>.oldban{margin:0 0 10px}
 .wf{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--changesbg);color:var(--changes);font-size:13px}
 .prog[style] .step .sv{-webkit-line-clamp:3}
+.dopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.dopt{display:flex;flex-direction:column;gap:4px;align-items:flex-start}.dopt .btn{width:100%;justify-content:center}.dopt .mut{font-size:12.5px}
+
+/* ===== the PR ruling: the verdict on a coloured rule, then one ledger of checks ===== */
+.ruling{--rc:var(--none);background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--rc);border-radius:12px;box-shadow:var(--shadow);margin-bottom:12px;overflow:hidden}
+.ruling.merge{--rc:var(--merge)}.ruling.needs_changes{--rc:var(--changes)}.ruling.needs_human{--rc:var(--human)}.ruling.close{--rc:var(--close)}.ruling.needs_info{--rc:var(--info)}
+.rl-top{padding:16px 20px 14px}
+.rl-v{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rl-v h3{margin:0;font-size:22px;letter-spacing:-.02em;line-height:1.2;color:var(--rc)}
+.rl-v>span:last-child{color:var(--mute);font-size:13px}
+.rl-i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--rc);color:var(--surface)}
+.rl-why{margin:8px 0 0;max-width:68ch;font-size:15px;line-height:1.5}.rl-sum{margin:6px 0 0;max-width:68ch;color:var(--ink2)}
+.ledger{border-top:1px solid var(--line2)}
+.lr{border-top:1px solid var(--line2)}.lr:first-child{border-top:0}
+.lr>summary,.lr>.lh{display:grid;grid-template-columns:22px 118px minmax(0,1fr) 12px;gap:12px;align-items:center;padding:10px 20px;list-style:none;min-height:44px}
+.lr>summary{cursor:pointer}.lr>summary::-webkit-details-marker{display:none}.lr>summary:hover{background:var(--canvas)}
+.lr>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg);transition:transform .15s;margin-top:-3px}
+.lr[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
+.lg{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--line2);color:var(--mute)}
+.lr.ok .lg{background:var(--mergebg);color:var(--merge)}.lr.warn .lg{background:var(--changesbg);color:var(--changes)}.lr.bad .lg{background:var(--badbg);color:var(--bad)}
+.ln{font-weight:600}.lv{color:var(--ink2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr.bad .lv,.lr.warn .lv{color:var(--ink)}
+.lb{padding:2px 20px 14px 54px;max-width:calc(68ch + 54px);color:var(--ink2);font-size:13.5px}
+.lb ul{margin:6px 0 0;padding-left:18px}.lsub{margin-top:8px}.lnote{margin-top:6px;font-size:12.5px}.lact{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.rl-meta{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--line2);background:var(--canvas)}.rl-meta:empty{display:none}
+.talk{margin:0 0 12px}
+/* the decision, with the steps it will take */
+.decide{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:16px 20px;margin-top:12px}
+.decide h3{margin:0 0 12px;font-size:16px;letter-spacing:-.01em}
+.dgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:start}
+.dacts{display:flex;flex-direction:column;gap:8px}.dacts .btn{width:100%;justify-content:center}
+.dsheet{border-left:2px solid var(--line);padding-left:16px}.dsh{font-weight:600;font-size:13px;color:var(--ink2)}
+.dsheet ol{margin:8px 0 0;padding-left:20px}.dsheet li{margin:3px 0}.dsheet p{margin:10px 0 0;font-size:12.5px}
+.dcom{margin-top:14px}.dcom summary{cursor:pointer;color:var(--mute);font-size:13px}.dcom p{margin:6px 0 0;white-space:pre-wrap;max-width:68ch}
+.ddone{margin:10px 0 0;font-size:13px}
+@media(max-width:700px){.dgrid{grid-template-columns:1fr}.dsheet{border-left:0;border-top:2px solid var(--line);padding:12px 0 0}
+  .lr>summary,.lr>.lh{grid-template-columns:22px minmax(0,1fr) 12px;padding:10px 14px}.lr .lv{grid-column:2;white-space:normal}.lr>summary .ln{grid-column:2}.lb{padding:2px 14px 14px}}
+@media(prefers-reduced-motion:reduce){.lr>summary::after{transition:none}}

@@ -7,16 +7,16 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from .analysis import analyze, chat_run, refresh_report
-from .config import (APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
+from .config import (APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
-from .github_write import add_labels, approve_workflows, close_issue, close_pr, review_pr, update_pr_branch
+from .github_write import add_labels, approve_workflows, close_issue, close_pr, merge_pr, review_pr, update_pr_branch
 from . import ci
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
-from .store import actions_list, auto_ci_enabled, set_auto_ci, events_list, history_list, key_for, load_chat, load_report, notify
+from .store import planner_list, planner_set, actions_list, auto_ci_enabled, set_auto_ci, events_list, history_list, key_for, load_chat, load_report, notify
 
 
 STATIC_DIR = ROOT / "static"
@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             elif path == "/api/config":
                 self.send_json({"app_name": APP_NAME, "app_tagline": APP_TAGLINE, "default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET, "project_name": PROJECT_NAME,
-                                "gate_limit": GATE_LIMIT, "suggest_labels": SUGGEST_LABELS, "page_size": PAGE_SIZE})
+                                "gate_limit": GATE_LIMIT, "approve_ci": APPROVE_CI, "suggest_labels": SUGGEST_LABELS, "page_size": PAGE_SIZE})
             elif path == "/api/auth":
                 self.send_json(auth_status())
             elif path == "/api/list":
@@ -119,6 +119,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/workflows":
                 repo, kind, q = self.params()
                 self.send_json(pending_workflows(repo, int(q["number"])))
+            elif path == "/api/planner":
+                repo, kind, q = self.params()
+                self.send_json({"entries": planner_list(repo)})
             elif path == "/api/actions":
                 repo, kind, q = self.params()
                 self.send_json(actions_list(repo))
@@ -188,6 +191,14 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route == "/api/planner":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                try:
+                    return self.send_json({"entries": planner_set(b["repo"], int(b["number"]), str(b.get("tag") or ""), str(b.get("note") or ""))})
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
             if route == "/api/github/close-pr":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
@@ -214,6 +225,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "bad request"}, 400)
                 try:
                     update_pr_branch(b["repo"], int(b["number"]), str(b.get("method", "")), str(b.get("head") or ""))
+                    return self.send_json({"ok": True})
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
+            if route == "/api/github/merge":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                try:
+                    merge_pr(b["repo"], int(b["number"]), str(b.get("method", "")), str(b.get("head") or ""), bool(b.get("auto")))
                     return self.send_json({"ok": True})
                 except ValueError as e:
                     return self.send_json({"error": str(e)}, 400)

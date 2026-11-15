@@ -36,7 +36,8 @@ function renderDetail(){
     <h2>${esc(it.title)}</h2>
     <div class="meta"><span>#${it.number}${it.state==="CLOSED"?' <span class="bdg mute">Closed</span>':""}</span><span>Opened by ${esc(it.author)}</span><span>${ic("clock",14)}Updated ${ago(it.updatedAt)} ago</span><span>${ic("comment",14)}${it.comments} comments</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
-    <div class="bar"><button class="btn primary" id="go" ${b?"disabled":""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${R?`<button class="btn" id="cp">${ic("copy",14)}Copy as markdown</button>`:""}${R&&r.meta?.session_id?`<button class="btn" id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Continue this chat</button>`:""}</div>
+    <div class="bar"><button class="btn primary" id="go" ${b?"disabled":""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${R?`<button class="btn" id="cp">${ic("copy",14)}Copy as markdown</button>`:""}${planOf()[it.number]?"":`<button class="btn" id="plan" title="Hide it from your list and keep it in the Planner. Nothing changes on GitHub.">Set aside</button>`}${R&&r.meta?.session_id?`<button class="btn" id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Continue this chat</button>`:""}</div>
+    ${planOf()[it.number]?`<div class="oldban soft"><span><b>${esc(PLAN_TAG[planOf()[it.number].tag])}.</b> Set aside on ${esc(planOf()[it.number].ts)}${planOf()[it.number].note?`: ${esc(planOf()[it.number].note)}`:"."}</span><button class="btn sm" id="plan">Move back to issues</button></div>`:""}
     ${ts?`<div class="oldban">Viewing the analysis from ${esc(r.meta?.analyzed_at||"an earlier run")}. <button class="btn sm" id="latest">Back to latest</button></div>`:""}
     ${j?.status==="error"?`<div class="err">${esc(j.error)}</div>`:""}
     ${stepper(it,R)}</div>
@@ -47,6 +48,7 @@ function renderDetail(){
   h+=S.tab==="analysis"?staleHTML(it,r)+analysisHTML(it,R,r,b):S.tab==="chat"?(R&&r.meta?.session_id?chatHTML("issue",it.number,R,r.meta,true):`<div class="panel"><div class="ph"><b>Chat is not available yet</b>Analyze the issue first. The chat continues that same Claude session.</div></div>`):prsHTML(it);
   box.innerHTML=h+"</div>";
   $("#go")?.addEventListener("click",()=>analyze("issue",it.number));
+  $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
   $("#closeIssue")?.addEventListener("click",()=>closeIssue(it,R));
   $("#reanalyze")?.addEventListener("click",()=>analyze("issue",it.number));

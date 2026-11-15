@@ -1,6 +1,6 @@
 """Everything that changes something on GitHub. Each of these runs only after the user confirmed it in the UI,
 and each is recorded in the audit log."""
-from .config import SUGGEST_LABELS
+from .config import APPROVE_CI, SUGGEST_LABELS
 from .github_read import pending_workflows, pr_branch_info, repo_labels
 from .shell import run
 from .store import audit
@@ -112,6 +112,8 @@ def update_pr_branch(repo, number, method, expected_head):
 
 
 def approve_workflows(repo, number, expected_head):
+    if not APPROVE_CI:
+        raise ValueError("Approving workflow runs is turned off (TRIAGE_APPROVE_CI_WORKFLOWS=false). Approve them on GitHub.")
     cur = pending_workflows(repo, number)
     if cur["state"] != "OPEN":
         raise ValueError("The PR is not open.")
@@ -131,3 +133,28 @@ def approve_workflows(repo, number, expected_head):
     if not ok:
         raise RuntimeError(errs[0] if errs else "nothing was approved")
     return {"approved": len(ok), "failed": len(errs), "names": [r["name"] for r in cur["runs"]]}
+
+
+MERGE_FLAGS = {"squash": "--squash", "merge": "--merge", "rebase": "--rebase"}
+
+
+def merge_pr(repo, number, method, expected_head, auto):
+    """Merge a PR now, or turn on auto-merge so GitHub merges it once the required checks pass."""
+    if method not in MERGE_FLAGS:
+        raise ValueError("Pick how to merge: squash, merge commit or rebase.")
+    info = pr_branch_info(repo, number)
+    if info["state"] != "OPEN":
+        raise ValueError("The PR is not open.")
+    if not expected_head or info["head"] != expected_head:
+        raise ValueError("The PR has new commits since you looked at it. Reload and review them first.")
+    cmd = ["gh", "pr", "merge", str(number), "-R", repo, MERGE_FLAGS[method], "--match-head-commit", expected_head]
+    if auto:
+        cmd.append("--auto")
+    entry = {"repo": repo, "kind": "pr", "number": number, "action": "auto_merge" if auto else "merge", "method": method,
+             "head": expected_head[:9], "user": github_user()}
+    try:
+        run(cmd, timeout=60)
+    except Exception as e:  # noqa: BLE001
+        audit({**entry, "ok": False, "error": str(e)[:300]})
+        raise
+    audit({**entry, "ok": True})

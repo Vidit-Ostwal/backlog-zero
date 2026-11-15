@@ -5,14 +5,18 @@ function query(){
   const p=new URLSearchParams({repo:repo(),kind:"issue",sort:$("#sort").value,q:(pre+" "+$("#q").value).trim()});
   if(v.linked)p.set("linked",v.linked);
   const c=S.cursors[S.page];if(c)p.set("after",c);return p}
+const planOf=()=>S.plan[repo()]||{};
+async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||""}
 async function load(reset){
+  if(S.mode==="planner")return showPlanner();
   if(reset){S.cursors=[null];S.page=0}
   const seq=++S.seq;S.loading=true;S.sel=-1;S.pin=false;
   try{localStorage.repo=repo()}catch{}
   $("#items").innerHTML=Array(8).fill('<div class="skel"></div>').join("");syncPager();
   try{
-    const r=await api("/api/list?"+query());if(seq!==S.seq)return;
-    Object.assign(S,{items:r.items,total:r.total,hasNext:r.hasNext,endCursor:r.endCursor});
+    const [r]=await Promise.all([api("/api/list?"+query()),loadPlanner()]);if(seq!==S.seq)return;
+    const keep=r.items.filter(i=>!planOf()[i.number]);   // issues set aside in the planner leave this list
+    Object.assign(S,{items:keep,total:Math.max(0,r.total-(r.items.length-keep.length)),hasNext:r.hasNext,endCursor:r.endCursor});
     S.loading=false;renderList();loadPrStates();
     if(innerWidth>820&&S.items.length)select(0);else renderDetail();
   }catch(e){if(seq!==S.seq)return;S.loading=false;S.items=[];
@@ -27,7 +31,9 @@ function syncPager(){
   $("#prev").disabled=S.loading||S.page===0;$("#next").disabled=S.loading||!S.hasNext;
   const a=S.page*25+1,b=S.page*25+S.items.length;
   $("#pinfo").textContent=S.items.length?`${a} to ${b} of ${S.total.toLocaleString()}`:"";
-  $("#vtitle").textContent=S.pin?"Opened from the usage list":S.view.label;$("#vcount").textContent=S.pin||(S.loading&&!S.total)?"":`${S.total.toLocaleString()} open`;
+  const pl=S.mode==="planner";$(".listpane").classList.toggle("planner",pl);
+  $("#tabIssues").setAttribute("aria-selected",!pl);$("#tabPlanner").setAttribute("aria-selected",pl);
+  $("#vtitle").textContent=pl?"Planner":S.pin?"Opened from the usage list":S.view.label;$("#vcount").textContent=pl?`${S.items.length} set aside`:S.pin||(S.loading&&!S.total)?"":`${S.total.toLocaleString()} open`;
   const todo=S.items.filter(i=>!i.verdict&&!busy("issue",i.number)).length;
   $("#batch").innerHTML=`${ic("play",14)}Analyze page`;$("#batch").disabled=S.loading||!todo;$("#batch").title=todo?`${todo} not analyzed yet`:"Everything on this page is analyzed";
 }
@@ -41,6 +47,7 @@ function prSummary(rel){
   return `<span class="${cls}">${ic("pr",14)}${bits}</span>`}
 function renderList(){
   const el=$("#items");
+  if(!S.items.length&&S.mode==="planner"){el.innerHTML=`<div class="empty"><b>Nothing set aside</b>Open an issue and choose <b>Set aside</b> to park it here. It leaves your issue list until you move it back.</div>`;syncPager();queue();return}
   if(!S.items.length){el.innerHTML=`<div class="empty"><b>No issues here</b>Nothing matches this view and search. <button class="btn sm" id="clr" style="margin-top:10px">Clear search</button></div>`;
     $("#clr").onclick=()=>{$("#q").value="";load(true)};syncPager();queue();return}
   el.innerHTML=(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{
@@ -48,6 +55,7 @@ function renderList(){
     return `<div class="item" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
       <span class="st ${v||""}">${b?'<span class="spin"></span>':ic(v?VI[v]:"minus",18)}</span>
       <div><div class="t1"><span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
+      ${S.mode==="planner"&&planOf()[i.number]?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[planOf()[i.number].tag]||planOf()[i.number].tag,planOf()[i.number].tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(planOf()[i.number].ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${planOf()[i.number].note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(planOf()[i.number].note)}</span></div>`:""}`:""}
       <div class="t2">${i.labels.slice(0,1).map(l=>`<span class="chip">${esc(l)}</span>`).join("")}
         ${prSummary(i.related)}${(()=>{const b=bestGate(i.related);return b?gateBdg(b.gate):""})()}
         <span>${ic("comment",14)}${i.comments}</span>

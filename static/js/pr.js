@@ -8,39 +8,55 @@ function reviewHTML(pr,g){
   if(!pr)return"";
   return `<div class="assess"><b>Review:</b> ${esc(pr.summary)}${pr.tests?`\nTest fails on base: ${esc(pr.tests.fails_on_base)}. Passes on branch: ${esc(pr.tests.passes_on_branch)}.`:""} Analyze again for the full review.</div>`;
 }
-const tile=(title,pills,body)=>`<div class="ck"><div class="ckh"><span class="ckt">${title}</span><span class="ckp">${pills}</span></div><div class="ckb">${body}</div></div>`;
 // CI on the PR's current commit: green, failing, still running, or not run because the workflows wait for approval.
 const CI_T={success:["Green","ok","check"],failure:["Failing","bad","x"],pending:["Running","warn","alert"],waiting:["Waiting for approval","warn","alert"],none:["No checks","mute","minus"]};
 const ciBdg=c=>c?bdg(...(c.state==="success"?[`CI green, ${c.passed} passed`,"ok"]:c.state==="failure"?[`CI failing: ${c.failing.length}`,"bad"]:c.state==="waiting"?["CI waiting for approval","warn"]:c.state==="pending"?["CI running","warn"]:["No CI checks","mute"])):"";
+const lastAct=(action,n)=>[...S.actions].reverse().find(a=>a.kind==="pr"&&a.number===n&&a.action===action&&a.ok!==false);
 function ciFoot(c){
   const on=!!S.ciAuto[repo()],h=c.history||[];
-  return `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn sm" data-ci="${S.prView}">Check again</button>
-    <button class="btn sm ${on?"primary":""}" data-ciauto title="${on?"The app approves held workflows of reviewed PRs by itself. Click to turn it off.":"Let the app approve held workflows of reviewed PRs, so CI can run"}">Automatic approval: ${on?"on":"off"}</button></div>
-    ${c.note?`<div class="mut" style="margin-top:6px;font-size:12.5px">${esc(c.note)}</div>`:""}
-    ${h.length?`<details style="margin-top:6px;font-size:12.5px" class="mut"><summary>CI history (${h.length}), checked on its own every few minutes</summary>${h.slice().reverse().map(x=>`<div class="hrow"><span>${esc(x.ts)}</span><code>${esc(x.head)}</code><span>${esc((CI_T[x.state]||[x.state])[0])}</span><span class="mut">${esc(x.note||"")}</span></div>`).join("")}</details>`:""}`;
+  return `<div class="lact"><button class="btn sm" data-ci="${S.prView}">Check again</button>
+    ${CFG.approve_ci?`<button class="btn sm ${on?"primary":""}" data-ciauto title="${on?"The app approves held workflows of reviewed PRs by itself. Click to turn it off.":"Let the app approve held workflows of reviewed PRs, so CI can run"}">Automatic approval: ${on?"on":"off"}</button>`:""}</div>
+    ${c.note?`<div class="mut lnote">${esc(c.note)}</div>`:""}
+    ${h.length?`<details class="lnote mut"><summary>CI history (${h.length}), checked on its own every few minutes</summary>${h.slice().reverse().map(x=>`<div class="hrow"><span>${esc(x.ts)}</span><code>${esc(x.head)}</code><span>${esc((CI_T[x.state]||[x.state])[0])}</span><span class="mut">${esc(x.note||"")}</span></div>`).join("")}</details>`:""}`;
 }
-function ciTile(c){
-  if(!c)return"";const t=CI_T[c.state];
-  const list=(a,l)=>a.length?`<div style="margin-top:6px"><b>${l}</b></div><ul>${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
-  const body=c.state==="success"?`All ${c.passed} check${c.passed===1?"":"s"} passed on <code>${esc(c.head.slice(0,9))}</code>.`
-    :c.state==="waiting"?`These workflows have not run. GitHub holds them until a maintainer approves them. Use <b>Approve and run workflows</b> above once you have read the changes, then check again.`
-    :c.state==="none"?"This commit has no checks.":`Checked on <code>${esc(c.head.slice(0,9))}</code>.`;
-  return tile("CI",bdg(t[0],t[1]),`${body}${list(c.failing,"Failing")}${list(c.pending,"Still running")}${c.state==="waiting"?list(c.waiting,"Waiting for approval"):""}${ciFoot(c)}`);
+// What this app will do about held CI runs, so the review says it plainly either way.
+const ciPolicy=(c,n)=>{const aw=lastAct("approve_workflows",n);
+  return aw?`Workflow runs were approved from here on ${esc(aw.ts)}.`
+    :CFG.approve_ci?(c?.state==="waiting"?"Approving this PR from here also approves these workflow runs.":"Approving this PR from here also approves any workflow runs GitHub holds.")
+    :"This app is not allowed to approve workflow runs (TRIAGE_APPROVE_CI_WORKFLOWS is off). Approve them on GitHub when you are ready.";};
+function ciRow(c,n){
+  if(!c)return null;const t=CI_T[c.state];
+  const list=(a,l)=>a.length?`<div class="lsub"><b>${l}</b></div><ul>${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+  const lead=c.state==="success"?`All ${c.passed} check${c.passed===1?"":"s"} passed on <code>${esc(c.head.slice(0,9))}</code>.`
+    :c.state==="waiting"?"GitHub holds these workflows until a maintainer approves them.":c.state==="none"?"This commit has no checks.":`Checked on <code>${esc(c.head.slice(0,9))}</code>.`;
+  const val=c.state==="failure"?`Failing: ${c.failing.slice(0,2).join(", ")}`:c.state==="waiting"?(CFG.approve_ci?"Not run, approved with your decision":"Not run, held by GitHub"):t[0];
+  return {name:"CI",cls:t[1],ic:t[2],val,body:`${lead}${list(c.failing,"Failing")}${list(c.pending,"Still running")}${c.state==="waiting"?list(c.waiting,"Waiting for approval"):""}<div class="lsub">${ciPolicy(c,n)}</div>${ciFoot(c)}`};
 }
-function checksHTML(pr,g,ci){
-  const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests;
-  const mt=MIN_T[m.verdict]||[m.verdict,"mute"],st=SOLVE_T[s.verdict]||[s.verdict,"mute"],su=SUFF_T[r.sufficient]||[r.sufficient,"mute"];
-  const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
-  return `<div class="cks">
-   ${ciTile(ci)}
-   ${g?tile("Size gate",bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad"),`<b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}.<div class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.${pr.gate_downgraded?" The verdict was lowered because of this gate.":""}</div>`):""}
-   ${pr.meaningful_change?tile("Meaningful change",bdg(...(MEAN_T[pr.meaningful_change.verdict]||[pr.meaningful_change.verdict,"mute"])),mdLite(pr.meaningful_change.note||"")):""}
-   ${tile("Minimal change",bdg(...mt),`${m.note?mdLite(m.note):""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
-   ${tile("Fixes the issue",bdg(...st)+(s.issue?`<span class="mut">#${s.issue}</span>`:""),mdLite(s.evidence))}
-   ${tile("The issue's test",t.ran==="yes"?bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")+bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")+(good?bdg("Proves the fix","ok"):""):bdg("Not run","warn"),mdLite(t.evidence))}
-   ${pr.prior_feedback&&(pr.prior_feedback.summary||(pr.prior_feedback.unaddressed||[]).length)?tile("Earlier feedback",(pr.prior_feedback.unaddressed||[]).length?bdg(`${pr.prior_feedback.unaddressed.length} not addressed`,"warn"):bdg("Addressed","ok"),`${mdLite(pr.prior_feedback.summary||"")}${(pr.prior_feedback.unaddressed||[]).length?`<ul>${pr.prior_feedback.unaddressed.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`):""}
-   ${tile("Tests in this PR",bdg(...su)+(own?bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")+bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute"):""),`${mdLite(r.note)}${r.gaps.length?`<div style="margin-top:6px"><b>Missing</b></div><ul>${r.gaps.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}${r.added.length?`<details><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}`)}
-  </div>`;
+// The checks as one ledger: every row is a result and one line of evidence that opens in place.
+function ledgerRows(pr,g,ci,n){
+  const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests,nm=pr.meaningful_change?.verdict==="no";
+  const proves=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
+  const cls=c=>c==="mute"?"":c,li=a=>a.length?`<ul>${a.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:"";
+  const rows=[
+   g&&{name:"Size",cls:g.passes?"ok":"bad",ic:g.passes?"check":"x",val:`${g.passes?"Under the limit":"Over the limit"}, ${pm(g)}`,
+     body:`<b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}. Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.${pr.gate_downgraded?" The verdict was lowered because of this gate.":""}`},
+   {name:"Change",cls:nm?"bad":cls((MIN_T[m.verdict]||[0,"mute"])[1]),ic:nm?"x":m.verdict==="yes"?"check":m.verdict==="no"?"x":"alert",
+     val:nm?"No meaningful change":({yes:"Minimal",mostly:"Mostly minimal",no:"Not minimal"})[m.verdict]||m.verdict,
+     body:`${nm?mdLite(pr.meaningful_change.note||""):""}${m.note?mdLite(m.note):""}${li(m.unrelated_changes)}`},
+   {name:"Fixes it",cls:cls((SOLVE_T[s.verdict]||[0,"mute"])[1]),ic:s.verdict==="yes"?"check":s.verdict==="no"?"x":"alert",
+     val:({yes:proves?"Yes, its test proves it":"Yes",partially:"Partly",no:"No",unknown:"Could not tell",not_applicable:"No linked issue"})[s.verdict]||s.verdict,
+     body:`${mdLite(s.evidence)}<div class="lsub"><b>The issue's test</b> ${t.ran==="yes"?`${bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")} ${bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")}`:bdg("Not run","warn")}</div>${mdLite(t.evidence||"")}`},
+   {name:"Tests",cls:cls((SUFF_T[r.sufficient]||[0,"mute"])[1]),ic:r.sufficient==="yes"?"check":r.sufficient==="partial"?"alert":"x",
+     val:({yes:"Enough",partial:"Partly enough",no:"Not enough",none_added:"None added"})[r.sufficient]||r.sufficient,
+     body:`${mdLite(r.note)}${own?`<div class="lsub">${bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")} ${bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute")}</div>`:""}${r.gaps.length?`<div class="lsub"><b>Missing</b></div>${li(r.gaps)}`:""}${r.added.length?`<details class="lnote"><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}`},
+   (pr.prior_feedback?.unaddressed||[]).length&&{name:"Earlier feedback",cls:"warn",ic:"alert",val:`${pr.prior_feedback.unaddressed.length} not addressed`,body:`${mdLite(pr.prior_feedback.summary||"")}${li(pr.prior_feedback.unaddressed)}`},
+   ciRow(ci,n)];
+  return rows.filter(Boolean);
+}
+function ledgerHTML(rows){
+  return `<div class="ledger">${rows.map(r=>{
+    const head=`<span class="lg">${ic(r.ic,13)}</span><span class="ln">${r.name}</span><span class="lv">${esc(r.val)}</span>`;
+    return (r.body||"").replace(/<[^>]*>/g,"").trim()?`<details class="lr ${r.cls}"><summary>${head}</summary><div class="lb">${r.body}</div></details>`:`<div class="lr ${r.cls}"><div class="lh">${head}</div></div>`}).join("")}</div>`;
 }
 const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
 const DEC={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],REVIEW_REQUIRED:["Review required","warn"]};
@@ -88,20 +104,6 @@ function comparedHTML(p,r2){
   const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
 }
-// The same progress strip the issue has: size, minimal, fixes the issue, tests, CI, verdict.
-function prStepper(pr,g,ci){
-  if(!pr?.minimal)return"";
-  const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,nm=pr.meaningful_change?.verdict==="no";
-  const cls=c=>c==="mute"?"":c,proves=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
-  const steps=[
-   ["Size",g?(g.passes?"ok":"bad"):"",g?`${g.passes?"Passes":"Over the limit"}, ${pm(g)}`:"Not measured",g?(g.passes?"check":"x"):"minus"],
-   ["Minimal",nm?"bad":cls((MIN_T[m.verdict]||[0,"mute"])[1]),nm?"No meaningful change":({yes:"Yes",mostly:"Mostly",no:"No"})[m.verdict]||m.verdict,nm?"x":m.verdict==="yes"?"check":m.verdict==="no"?"x":"alert"],
-   ["Fixes it",cls((SOLVE_T[s.verdict]||[0,"mute"])[1]),({yes:proves?"Yes, test proves it":"Yes",partially:"Partly",no:"No",unknown:"Unclear",not_applicable:"No linked issue"})[s.verdict]||s.verdict,s.verdict==="yes"?"check":s.verdict==="no"?"x":"alert"],
-   ["Tests",cls((SUFF_T[r.sufficient]||[0,"mute"])[1]),({yes:"Enough",partial:"Partly enough",no:"Not enough",none_added:"None added"})[r.sufficient]||r.sufficient,r.sufficient==="yes"?"check":r.sufficient==="partial"?"alert":"x"],
-   ...(ci?[["CI",CI_T[ci.state][1]==="mute"?"":CI_T[ci.state][1],ci.state==="success"?"Green":ci.state==="failure"?`Failing: ${ci.failing.slice(0,2).join(", ")}`:ci.state==="pending"?"Running":ci.state==="waiting"?"Not run, needs approval":CI_T[ci.state][0],CI_T[ci.state][2]]]:[]),
-   ["Verdict",VCLS[pr.verdict]||(pr.verdict==="merge"?"ok":"warn"),VT[pr.verdict],VI[pr.verdict]]];
-  return `<div class="prog" style="--n:${steps.length}">${steps.map(x=>`<div class="step ${x[1]}"><div class="sh"><span class="ic">${ic(x[3])}</span>${x[0]}</div><div class="sv">${esc(x[2])}</div></div>`).join("")}</div>`;
-}
 function reviewsHTML(p){
   const hs=(S.hist["pr"+p.number]||[]).filter(x=>x.review_id);if(!hs.length)return"";
   const n=hs[0].review_no,pairs=hs.filter(x=>x.review_id.slice(0,-2)===hs[0].review_id.slice(0,-2)).length;
@@ -111,7 +113,7 @@ function reviewsHTML(p){
 function changedBanner(p,r2){
   const c=commitChanges(p,r2);if(!c||(!c.prMoved&&!c.baseMoved)||p.state!=="OPEN"||busy("pr",p.number))return"";
   const parts=[];
-  if(c.prMoved)parts.push(`The PR has new commits (reviewed <code>${esc(c.rv.head.slice(0,9))}</code>, now <code>${esc(c.cur.head.slice(0,9))}</code>).`);
+  if(c.prMoved)parts.push(sinceInner(p,r2)||`The PR has new commits (reviewed <code>${esc(c.rv.head.slice(0,9))}</code>, now <code>${esc(c.cur.head.slice(0,9))}</code>).`);
   if(c.baseMoved)parts.push(`${esc(c.cur.base)} has moved (reviewed <code>${esc(c.rv.base)}</code>, now <code>${esc(c.cur.base_sha.slice(0,9))}</code>).`);
   const hasSess=!!S.reports["issue"+S.items[S.sel]?.number]?.meta?.session_id;
   return `<div class="oldban" style="margin-top:12px"><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
@@ -122,12 +124,9 @@ function rebaseBanner(p,r2){   // what the app did before the review: the branch
   if(r.status==="conflict")return `<div class="oldban" style="margin-top:12px"><div><b>Merge conflict with ${esc(r.base)}.</b> The branch could not be rebased onto the latest ${esc(r.base)} (${esc(r.base_sha)}), so it was reviewed as submitted. Conflicting files: ${r.files.map(f=>`<code>${esc(f)}</code>`).join(", ")}.
     <div class="assess" style="margin-top:8px;white-space:pre-wrap">${esc(r.comment||"")}</div>
     ${p.state==="OPEN"&&r.comment?`<div class="vact"><button class="btn primary" data-conflict="${p.number}">Send this to the author</button></div>`:""}</div></div>`;
-  const t={up_to_date:`Reviewed on the latest ${r.base} (${r.base_sha}).`,
-           rebased:`Reviewed after a local rebase onto the latest ${r.base} (${r.base_sha}), ${r.behind} commit${r.behind===1?"":"s"} newer than the PR was. Nothing was pushed.`,
-           error:`The branch could not be rebased onto ${r.base}, so it was reviewed as submitted.`}[r.status];
-  return t?`<div class="oldban soft" style="margin-top:12px">${t}</div>`:"";
+  return "";   // the other outcomes are shown under "Review details"
 }
-function sinceHTML(p,r2){
+function sinceInner(p,r2){
   if(!moved(p,r2))return"";                       // only when a review has been run and the PR moved on
   const d=S.since[p.number],old=r2.meta.head_sha.slice(0,9),m=r2.meta.gate,g=p.gate;
   const delta=m&&m.added!=null&&g&&g.added!=null?` Main code was ${pm(m)} at the review, now ${pm(g)}.`:"";
@@ -135,7 +134,7 @@ function sinceHTML(p,r2){
     :d.status==="rewritten"?`The branch history was rewritten since the review (reviewed ${old}, now ${d.head}), probably a force push.`
     :`${d.count} newer commit${d.count===1?"":"s"} since the review (reviewed ${old}, now ${d.head}).${d.only_merges?" They only merge the base branch, so the review may still hold.":""}${delta}`;
   const list=d&&d.commits&&d.commits.length?`<ul class="cl">${d.commits.map(c=>`<li><code>${esc(c.sha)}</code> ${esc(c.subject)} <span style="opacity:.75">${esc(c.author||"")}, ${ago(c.date)} ago</span></li>`).join("")}</ul>`:"";
-  return `<div class="oldban" style="margin:8px 0 0"><div><b>Newer commits found.</b> ${body}${list}</div></div>`;
+  return body+list;
 }
 async function loadSince(it){
   await Promise.all(it.related.filter(p=>p.state==="OPEN").map(async p=>{
@@ -146,14 +145,14 @@ async function loadSince(it){
 }
 function filesHTML(p){
   const g=p.gate;if(!g||!(g.files_list||[]).length)return"";
-  return `<details class="rvc"><summary>Main files changed: ${pm(g)} in ${g.files} file${g.files===1?"":"s"}</summary><ul class="fl">${g.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">\u2212${f.deletions}</span></li>`).join("")}${g.files>g.files_list.length?`<li class="mut">and ${g.files-g.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</div></details>`;
+  return det("pf"+p.number,`Main files changed: ${pm(g)} in ${g.files} file${g.files===1?"":"s"}`,`<ul class="fl">${g.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">\u2212${f.deletions}</span></li>`).join("")}${g.files>g.files_list.length?`<li class="mut">and ${g.files-g.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</div>`,false);
 }
 function wfBanner(p){
   const w=S.wf[p.number];if(!w||!w.runs||!w.runs.length||p.state!=="OPEN")return"";
   const names=[...new Set(w.runs.map(r=>r.name))];
-  return `<div class="wf"><span><b>${w.runs.length} workflow run${w.runs.length>1?"s are":" is"} waiting for approval.</b> ${esc(names.join(", "))}</span><button class="btn sm" data-wf="${p.number}" title="Let GitHub run this PR's CI">Approve and run workflows</button></div>`;
+  return `<div class="wf"><span><b>${w.runs.length} workflow run${w.runs.length>1?"s are":" is"} waiting for approval.</b> ${esc(names.join(", "))}</span>${CFG.approve_ci?`<button class="btn sm" data-wf="${p.number}" title="Let GitHub run this PR's CI">Approve and run workflows</button>`:`<span class="mut">Approve them on GitHub</span>`}</div>`;
 }
-const ACT={close_pr:"closed",update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
+const ACT={close_pr:"closed",update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed",merge:"merged",auto_merge:"turned on auto-merge for"};
 const lastAction=(kind,n)=>[...S.actions].reverse().find(a=>a.kind===kind&&a.number===n);
 const stOf=p=>p.isDraft&&p.state==="OPEN"?"draft":p.state.toLowerCase();
 const stLabel=st=>st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1);
@@ -169,50 +168,65 @@ function prRow(p){
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
-// The actions come last, after everything there is to read: read first, then decide.
-function decisionHTML(p,pr,open,done,bi,behind){
+// The actions come last, after everything there is to read: read first, then decide. Approving never waits for CI:
+// it releases held workflow runs, approves, and (if you choose) turns on auto-merge so GitHub merges when checks pass.
+function decisionHTML(p,pr,open,done,bi){
   if(!open||!pr.review_comment)return"";
   const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
+  const held=S.wf[p.number]?.runs?.length||0,behind=canUpdate(bi),prep=behind||held>0;
   const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Analyze it again first.":fail?"Over the size gate, so approving is disabled":"";
-  const t=(x)=>esc(why||x),pri=a=>rec===a?"primary":"";
-  const approve=behind
-    ?`<button class="btn ${pri("approve")}" data-upda="merge:${p.number}" ${off} title="${t(`Merge ${bi.base} into the branch, then approve it`)}">Update with ${esc(bi.base)} and approve</button>
-      <button class="btn" data-upda="rebase:${p.number}" ${off} title="${t(`Rebase the branch on ${bi.base}, then approve it`)}">Rebase on ${esc(bi.base)} and approve</button>`
-    :`<button class="btn ${pri("approve")}" data-rv="approve" data-p="${p.number}" ${off} title="${t("Approve this PR on GitHub")}">Approve</button>`;
-  return `<div class="panel" id="decide" style="margin-top:12px"><div class="pb"><b>Your decision</b>
-    <p class="mut" style="margin:4px 0 8px">${behind?`This branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind ${esc(bi.base)}, so approving brings it up to date first. `:""}Nothing is sent to GitHub until you confirm.</p>
-    <div class="vact" style="margin-top:0">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${approve}
-      <button class="btn ${pri("request_changes")}" data-rv="request_changes" data-p="${p.number}" title="Ask the author for changes">Request changes</button></div>
-    ${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</div></div>`;
+  const nowOff=off||prep?"disabled":"",nowWhy=why||(prep?"The branch needs updating or CI has not run yet, so enable auto-merge instead":"Approve and merge right now");
+  const pri=a=>rec===a?"primary":"";
+  const sheet=planSteps(p,"auto").map(x=>`<li>${esc(x[0])}</li>`).join("");
+  return `<section class="decide" id="decide"><h3>Your decision</h3>
+    <div class="dgrid"><div class="dacts">
+      <button class="btn ${pri("approve")}" data-decide="auto:${p.number}" ${off} title="${esc(why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}">Approve and enable auto-merge</button>
+      <button class="btn" data-decide="now:${p.number}" ${nowOff} title="${esc(nowWhy)}">Approve and merge</button>
+      <button class="btn" data-decide="approve:${p.number}" ${off} title="${esc(why||"Approve on GitHub and leave the merge to someone else")}">Approve only</button>
+      <button class="btn ${pri("request_changes")}" data-rv="request_changes" data-p="${p.number}" title="Ask the author for changes">Request changes</button>
+      ${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}
+      ${held>0&&CFG.approve_ci?`<button class="btn" data-wf="${p.number}" title="Only let CI run, without approving the PR">Approve workflow runs only</button>`:""}
+    </div>
+    <div class="dsheet"><div class="dsh">Approve and enable auto-merge does this, in order</div><ol>${sheet}</ol>
+      <p class="mut">${ciPolicy(S.ci[p.number],p.number)} Nothing is sent to GitHub until you confirm.</p></div></div>
+    <details class="dcom"><summary>Review comment that will be posted</summary><p>${esc(pr.review_comment)}</p></details>
+    ${done?`<p class="ddone">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</section>`;
 }
+const rulingMeta=(p,r2)=>`${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}`;
 function prReviewHTML(it,p){
   const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
   const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button><button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"Review in new session"}</button>`):"";
   const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
-  // Updating the branch is offered after the review, next to the decision, and only when it is behind its base branch.
-  const bi=S.branch[p.number];
-  const behind=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
+  const bi=S.branch[p.number],reviewed=!!pr?.minimal;
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${p.state==="OPEN"?ciBdg(S.ci[p.number]):""}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${b?"":reviewsHTML(p)}</div>
-    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}${prStepper(pr,p.gate,S.ci[p.number])}</div>
-  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
+    ${reviewed?"":`<div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${rulingMeta(p,r2)}${open?ciBdg(S.ci[p.number]):""}</div>`}</div>
+    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${reviewed?"":wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
-  if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
-  h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
-    <p style="margin-top:6px">${mdLite(pr.summary)}</p>
-    ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
+  if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
+  const risks=pr.risks||[],talk=!!S.chatOpen["pr"+p.number];
+  h+=`<section class="ruling ${pr.verdict}" style="margin-top:12px">
+    <div class="rl-top"><div class="rl-v"><span class="rl-i">${ic(VI[pr.verdict],18)}</span><h3>${VT[pr.verdict]}</h3><span>Confidence ${esc(pr.confidence)}. A person still decides.</span></div>
+      <p class="rl-why">${mdLite(pr.verdict_reason)}</p><p class="rl-sum">${mdLite(pr.summary)}</p>
+      ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div>
+    ${ledgerHTML(ledgerRows(pr,p.gate,S.ci[p.number],p.number))}
+    <div class="rl-meta">${rulingMeta(p,r2)}</div></section>
   ${labelsHTML("pr",p.number,pr,[])}
-  ${checksHTML(pr,p.gate,S.ci[p.number])}
   ${feedbackHTML(p)}
-  ${pr.review_comment?det("rc"+p.number,"Drafted review comment",`<p>${esc(pr.review_comment)}</p>`,false):""}
-  ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
-  ${(p.gate&&(p.gate.files_list||[]).length)?det("pf"+p.number,`Main files changed: ${pm(p.gate)} in ${p.gate.files} file${p.gate.files===1?"":"s"}`,`<ul class="fl">${p.gate.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></li>`).join("")}${p.gate.files>p.gate.files_list.length?`<li class="mut">and ${p.gate.files-p.gate.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${p.gate.excluded.tests} test lines, ${p.gate.excluded.docs} docs lines.</div>`,false):""}
-  ${r2?.meta?.session_id?chatHTML("pr",p.number,pr,r2.meta):""}${r2?.meta?costHTML(r2.meta):""}
-  ${decisionHTML(p,pr,open,done,bi,behind)}`;
+  ${det("pi"+p.number,risks.length?`Impact and risks (${risks.length})`:"Impact",`<p>${mdLite(pr.impact||"")}</p>${risks.length?`<ul>${risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
+  ${filesHTML(p)}
+  ${det("rd"+p.number,"Review details",reviewMetaHTML(p,r2),false)}
+  ${r2?.meta?.session_id?`<div class="talk"><button class="btn sm" data-chat-toggle="pr:${p.number}" aria-expanded="${talk}">${ic("comment",14)}${talk?"Hide the chat with Claude":"Talk to Claude about this PR"}</button></div>${talk?chatHTML("pr",p.number,pr,r2.meta):""}`:""}
+  ${decisionHTML(p,pr,open,done,bi)}`;
   return h;
+}
+// What a review was based on: commits compared, branch state, the list of past reviews, and what it cost.
+function reviewMetaHTML(p,r2){
+  const r=r2?.meta?.rebase,t=r&&({up_to_date:`Reviewed on the latest ${r.base} (${r.base_sha}).`,rebased:`Reviewed after a local rebase onto the latest ${r.base} (${r.base_sha}), ${r.behind} commit${r.behind===1?"":"s"} newer than the PR was. Nothing was pushed.`,error:`The branch could not be rebased onto ${r.base}, so it was reviewed as submitted.`})[r.status];
+  return `${latestHTML(p,r2)}${comparedHTML(p,r2)}${t?`<div class="mut" style="margin-top:6px;font-size:12.5px">${t}</div>`:""}${reviewsHTML(p)}${r2?.meta?costHTML(r2.meta):""}`;
 }
 function prsHTML(it){
   if(!it.related.length)return `<div class="panel"><div class="ph"><b>No related pull requests</b>Nobody has opened a PR that mentions or fixes this issue yet.</div></div>`;
