@@ -25,7 +25,7 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
+  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-upda],[data-addlabel],[data-closepr],[data-conflict]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
@@ -35,6 +35,7 @@ $("#detail").addEventListener("click",e=>{
   else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);loadBranch(+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
   else if(d.prback){S.prView=null;renderDetail()}
   else if(d.upd){const a=d.upd.split(":");updateBranch(a[0],+a[1])}
+  else if(d.upda){const a=d.upda.split(":");updateAndApprove(a[0],+a[1])}
   else if(d.closepr){closePr(+d.closepr)}
   else if(d.conflict){sendConflictNote(+d.conflict)}
   else if(d.addlabel){const a=d.addlabel.split(":");addLabel(a[0],+a[1],a.slice(2).join(":"))}

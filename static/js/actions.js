@@ -30,7 +30,7 @@ async function closeIssue(it,R){
 }
 async function postReview(n,action){
   const pr=S.reports["pr"+n]?.report;if(!pr)return;
-  const L={approve:["Approve","Approve PR #"+n],comment:["Post comment","Comment on PR #"+n],request_changes:["Request changes","Request changes on PR #"+n]}[action];
+  const L={approve:["Approve","Approve PR #"+n],request_changes:["Request changes","Request changes on PR #"+n]}[action];
   const r=await actionModal({title:L[1],intro:`This posts a GitHub review on PR #${n} as ${S.user||"you"}. It can't be undone from here. Edit the text first if you like.`,
     label:"Review comment",optional:action==="approve",text:pr.review_comment||"",confirm:L[0]});
   if(!r)return;
@@ -104,6 +104,21 @@ async function loadBranch(n){
 async function refreshRelated(it){
   const r=await api(`/api/issue-related?repo=${encodeURIComponent(repo())}&kind=issue&number=${it.number}`).catch(()=>null);
   if(r){it.related=r;if(S.items[S.sel]===it){renderDetail();loadSince(it)}}
+}
+// Bring the branch up to date, wait for GitHub to finish, then approve. Stops before approving if the update fails.
+async function updateAndApprove(method,n){
+  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n],pr=S.reports["pr"+n]?.report;if(!p||!bi||!pr)return;
+  const rb=method==="rebase";
+  const r=await actionModal({title:`${rb?"Rebase on":"Update with"} ${bi.base} and approve PR #${n}`,confirm:rb?"Rebase and approve":"Update and approve",label:"Approval comment",optional:true,text:pr.review_comment||"",
+    intro:`Two steps, as ${S.user||"you"}:\n1. ${rb?`Rebase the branch on ${bi.base}. This rewrites the author's commits with a force push, so their local copy must be reset.`:`Merge ${bi.base} into the branch. This adds one merge commit that the author has to pull.`}${bi.fork?" The PR comes from a fork and the author allowed maintainers to edit it.":""}\n2. Approve the PR once GitHub has finished.\n\nThe branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind and is at ${bi.head.slice(0,9)} now. If the update fails, nothing is approved.`});
+  if(!r)return;
+  try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();
+    let moved=false;
+    for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==bi.head}
+    await refreshRelated(it);
+    if(!moved){toast("GitHub is still updating the branch, so the approval was not sent. Approve once it finishes.");return}
+    await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents();await loadActions();renderDetail();toast("Branch updated and PR approved")
+  }catch(e){toast(e.message)}
 }
 async function updateBranch(method,n){
   const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n];if(!p||!bi)return;

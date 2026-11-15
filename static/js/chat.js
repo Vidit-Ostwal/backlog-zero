@@ -60,6 +60,6 @@ function nextStep(kind,n,i){
   if(!x||!it)return;
   if(x.kind==="review_pr"&&x.target&&kind==="issue"){S.tab="prs";S.prView=x.target;loadFeedback(x.target);loadBranch(x.target);analyze("pr",x.target,it.number);return}   // reviewed in the issue's own session
   if(x.kind==="close"&&kind==="issue"){closeIssue(it,R);return}
-  if(x.kind==="post_review"&&kind==="pr"){document.querySelector(`[data-rv="${R.review_action}"][data-p="${n}"]`)?.scrollIntoView({block:"center"});toast("Use the review buttons on this card");return}
+  if(x.kind==="post_review"&&kind==="pr"){document.querySelector("#decide")?.scrollIntoView({block:"center"});toast("Use the decision buttons at the bottom");return}
   sendChat(kind,n,x.message);
 }

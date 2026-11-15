@@ -135,11 +135,6 @@ function wfBanner(p){
 }
 const ACT={close_pr:"closed",update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
 const lastAction=(kind,n)=>[...S.actions].reverse().find(a=>a.kind===kind&&a.number===n);
-function reviewBtns(p,pr){
-  const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
-  const btn=(a,l,t)=>`<button class="btn ${rec===a?"primary":""}" data-rv="${a}" data-p="${p.number}" ${a==="approve"&&(fail||stale)?"disabled":""} title="${esc(a==="approve"&&stale?"The PR has new commits since this review. Analyze it again first.":a==="approve"&&fail?"Over the size gate, so approving is disabled":t)}">${l}</button>`;
-  return btn("approve","Approve","Approve this PR on GitHub")+btn("comment","Post comment","Leave a review comment without approving")+btn("request_changes","Request changes","Ask the author for changes");
-}
 const stOf=p=>p.isDraft&&p.state==="OPEN"?"draft":p.state.toLowerCase();
 const stLabel=st=>st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1);
 const relOf=p=>p.relation==="fixes"?"Says it fixes this issue":p.relation==="linked"?"Linked to this issue":"Mentions this issue";
@@ -155,11 +150,20 @@ function prRow(p){
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
 // The actions come last, after everything there is to read: read first, then decide.
-function decisionHTML(p,pr,open,done,updRow){
-  const review=open&&pr.review_comment;if(!review&&!updRow)return"";
+function decisionHTML(p,pr,open,done,bi,behind){
+  if(!open||!pr.review_comment)return"";
+  const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
+  const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Analyze it again first.":fail?"Over the size gate, so approving is disabled":"";
+  const t=(x)=>esc(why||x),pri=a=>rec===a?"primary":"";
+  const approve=behind
+    ?`<button class="btn ${pri("approve")}" data-upda="merge:${p.number}" ${off} title="${t(`Merge ${bi.base} into the branch, then approve it`)}">Update with ${esc(bi.base)} and approve</button>
+      <button class="btn" data-upda="rebase:${p.number}" ${off} title="${t(`Rebase the branch on ${bi.base}, then approve it`)}">Rebase on ${esc(bi.base)} and approve</button>`
+    :`<button class="btn ${pri("approve")}" data-rv="approve" data-p="${p.number}" ${off} title="${t("Approve this PR on GitHub")}">Approve</button>`;
   return `<div class="panel" id="decide" style="margin-top:12px"><div class="pb"><b>Your decision</b>
-    ${review?`<p class="mut" style="margin:4px 0 8px">Nothing is sent to GitHub until you confirm.</p><div class="vact" style="margin-top:0">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
-    ${updRow?`<p class="mut" style="margin:10px 0 0">Before merging, bring the branch up to date.</p>${updRow}`:""}</div></div>`;
+    <p class="mut" style="margin:4px 0 8px">${behind?`This branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind ${esc(bi.base)}, so approving brings it up to date first. `:""}Nothing is sent to GitHub until you confirm.</p>
+    <div class="vact" style="margin-top:0">${pr.verdict==="close"?`<button class="btn primary" data-closepr="${p.number}">Close PR on GitHub</button>`:""}${approve}
+      <button class="btn ${pri("request_changes")}" data-rv="request_changes" data-p="${p.number}" title="Ask the author for changes">Request changes</button></div>
+    ${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</div></div>`;
 }
 function prReviewHTML(it,p){
   const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
@@ -169,7 +173,6 @@ function prReviewHTML(it,p){
   // Updating the branch is offered after the review, next to the decision, and only when it is behind its base branch.
   const bi=S.branch[p.number];
   const behind=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
-  const updRow=behind?`<div class="vact"><span style="font-size:13px">This branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind ${esc(bi.base)}.</span><button class="btn" data-upd="merge:${p.number}" title="${esc(`Merge ${bi.base} into this branch. Adds one merge commit.`)}">Update with ${esc(bi.base)}</button><button class="btn" data-upd="rebase:${p.number}" title="${esc(`Rebase this branch on ${bi.base}. Rewrites the author's commits.`)}">Rebase on ${esc(bi.base)}</button></div>`:"";
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
@@ -188,7 +191,7 @@ function prReviewHTML(it,p){
   ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
   ${(p.gate&&(p.gate.files_list||[]).length)?det("pf"+p.number,`Main files changed: ${pm(p.gate)} in ${p.gate.files} file${p.gate.files===1?"":"s"}`,`<ul class="fl">${p.gate.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></li>`).join("")}${p.gate.files>p.gate.files_list.length?`<li class="mut">and ${p.gate.files-p.gate.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${p.gate.excluded.tests} test lines, ${p.gate.excluded.docs} docs lines.</div>`,false):""}
   ${r2?.meta?.session_id?chatHTML("pr",p.number,pr,r2.meta):""}${r2?.meta?costHTML(r2.meta):""}
-  ${decisionHTML(p,pr,open,done,updRow)}`;
+  ${decisionHTML(p,pr,open,done,bi,behind)}`;
   return h;
 }
 function prsHTML(it){
