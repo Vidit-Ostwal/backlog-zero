@@ -1,1 +1,3 @@
 - Say whether the change preserves backward compatibility for existing inputs, data and users, and verify the pre-existing case still works.
+- State whether the problem is reachable in realistic usage and under which preconditions, not just possible in code; weigh severity and urgency accordingly.
+- Before judging severity or recommending a fix, list existing safeguards in the code that already prevent or limit the problem, citing where they apply.
