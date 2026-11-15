@@ -17,7 +17,7 @@ async function poll(){
     if(cm){if(["queued","running"].includes(a)&&!["queued","running"].includes(c)){await loadChat(cm[1],+cm[2]);loadUsage()}continue}
     if(["queued","running"].includes(a)&&c==="done"){
       const m=k.match(/__(issue|pr)(\d+)$/),kind=m[1],n=+m[2];
-      delete S.reports[kind+n];const r=await getReport(kind,n);loadUsage();loadStorage();loadSync();if(kind==="issue"){delete S.viewTs[n];getHist("issue",n)}
+      delete S.reports[kind+n];const r=await getReport(kind,n);loadUsage();loadStorage();loadSync();if(kind==="issue")delete S.viewTs[n];getHist(kind,n).then(()=>S.items[S.sel]&&renderDetail());
       if(kind==="issue"){const it=S.items.find(i=>i.number===n);if(it){it.verdict=r.report?.verdict;it.brief=briefOf(r.report)}}
       else{S.items.forEach(i=>i.related.forEach(p=>{if(p.number===n)p.verdict=r.report?.verdict}));delete S.fb[n];loadFeedback(n)}
     }

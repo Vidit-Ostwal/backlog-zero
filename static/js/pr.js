@@ -69,6 +69,12 @@ function comparedHTML(p,r2){
   const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
 }
+function reviewsHTML(p){
+  const hs=(S.hist["pr"+p.number]||[]).filter(x=>x.review_id);if(!hs.length)return"";
+  const n=hs[0].review_no,pairs=hs.filter(x=>x.review_id.slice(0,-2)===hs[0].review_id.slice(0,-2)).length;
+  return `<details style="margin-top:6px;font-size:12.5px" class="mut"><summary>Review <code>${esc(hs[0].review_id)}</code>: review ${n} of this PR${pairs>1?`, ${pairs} on these exact commits`:""}</summary>
+    <div style="margin-top:6px">Format: main commit, PR commit, then how many times that pair was reviewed.${hs.map(x=>`<div class="hrow"><code>${esc(x.review_id)}</code><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${x.mode==="resume"?"Continued session":"New session"}, ${money(x.cost)}</span></div>`).join("")}</div></details>`;
+}
 function changedBanner(p,r2){
   const c=commitChanges(p,r2);if(!c||(!c.prMoved&&!c.baseMoved)||p.state!=="OPEN"||busy("pr",p.number))return"";
   const parts=[];
@@ -147,7 +153,7 @@ function prReviewHTML(it,p){
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${reviewsHTML(p)}</div>
     <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;

@@ -81,7 +81,7 @@ async function select(x,scroll){
   $$(".item").forEach(r=>r.setAttribute("aria-selected",+r.dataset.x===x));
   if(scroll)$$(".item")[x]?.scrollIntoView({block:"nearest"});
   const it=S.items[x];renderDetail();$("#detail").classList.add("open");watch(it);
-  await Promise.all([getHist("issue",it.number),getReport("issue",it.number),...it.related.filter(p=>p.verdict).map(p=>getReport("pr",p.number))]);
+  await Promise.all([getHist("issue",it.number),getReport("issue",it.number),...it.related.filter(p=>p.verdict).flatMap(p=>[getReport("pr",p.number),getHist("pr",p.number)])]);
   loadCheckout(it);loadWorkflows(it);loadChat("issue",it.number);loadSince(it);
   if(S.items[S.sel]===it)renderDetail();
 }

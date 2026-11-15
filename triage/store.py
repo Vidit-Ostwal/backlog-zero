@@ -30,19 +30,33 @@ def record_usage(entry):
         f.write(json.dumps(entry) + "\n")
 
 
+def review_id(meta, seq):
+    """`<main commit>_<PR commit>_<n>`: what the review compared, and how many times that exact pair was reviewed."""
+    main = ((meta.get("rebase") or {}).get("base_sha") or meta.get("main_sha") or "")[:9]
+    head = (meta.get("head_sha") or "")[:9]
+    return f"{main}_{head}_{seq}" if main and head else None
+
+
 def history_list(key):
-    out = []
+    """Newest first. Each review gets its id and its running number; a refresh of a report is not a new review."""
+    rows, seen, total = [], {}, 0
     d = DATA / "history" / key
-    if d.exists():
-        for f in sorted(d.glob("*.json"), reverse=True):
-            try:
-                j = json.loads(f.read_text())
-            except ValueError:
-                continue
-            m = j.get("meta") or {}
-            out.append({"ts": f.stem, "analyzed_at": m.get("analyzed_at"), "verdict": (j.get("report") or {}).get("verdict"),
-                        "cost": m.get("cost_usd"), "mode": m.get("mode"), "has_session": bool(m.get("session_id"))})
-    return out
+    for f in sorted(d.glob("*.json")) if d.exists() else []:
+        try:
+            j = json.loads(f.read_text())
+        except ValueError:
+            continue
+        m = j.get("meta") or {}
+        rid = None
+        if m.get("mode") != "refresh":
+            total += 1
+            pair = review_id(m, 0)
+            seen[pair] = seen.get(pair, 0) + 1
+            rid = review_id(m, seen[pair])
+        rows.append({"ts": f.stem, "analyzed_at": m.get("analyzed_at"), "verdict": (j.get("report") or {}).get("verdict"),
+                     "cost": m.get("cost_usd"), "mode": m.get("mode"), "has_session": bool(m.get("session_id")),
+                     "review_id": rid, "review_no": total if rid or m.get("mode") != "refresh" else None})
+    return rows[::-1]
 
 
 EVENTS = DATA / "events.jsonl"

@@ -96,6 +96,27 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "merge")
 
 
+class ReviewIdTests(unittest.TestCase):
+    def test_counts_reviews_of_the_same_commit_pair(self):
+        import tempfile
+        import triage.store as store
+        def rep(head, base, mode="new"):
+            return json.dumps({"report": {}, "meta": {"head_sha": head * 9, "rebase": {"base_sha": base * 9}, "mode": mode}})
+        with tempfile.TemporaryDirectory() as d:
+            old, store.DATA = store.DATA, Path(d)
+            try:
+                h = store.DATA / "history" / "k"
+                h.mkdir(parents=True)
+                for ts, body in [("1", rep("a", "m")), ("2", rep("a", "m")), ("3", rep("b", "m")), ("4", rep("b", "m", "refresh"))]:
+                    (h / f"{ts}.json").write_text(body)
+                rows = store.history_list("k")
+            finally:
+                store.DATA = old
+        self.assertEqual([r["review_id"] for r in rows],
+                         [None, "mmmmmmmmm_bbbbbbbbb_1", "mmmmmmmmm_aaaaaaaaa_2", "mmmmmmmmm_aaaaaaaaa_1"])
+        self.assertEqual([r["review_no"] for r in rows][1:], [3, 2, 1])
+
+
 class StaticTests(unittest.TestCase):
     def test_index_only_references_files_that_exist(self):
         html = (ROOT / "static" / "index.html").read_text()

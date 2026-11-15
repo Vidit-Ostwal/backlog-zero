@@ -72,7 +72,7 @@ send the commit the user was looking at and are refused if it changed.
 | Path | Content |
 | --- | --- |
 | `data/<repo>__<kind><n>.json` | the latest report: `report`, `log` (the session's steps) and `meta` (cost, tokens, session id, commit, gate, and for a PR the `rebase` result and `nature` of the diff) |
-| `data/history/<key>/<time>.json` | every earlier run of the same item |
+| `data/history/<key>/<time>.json` | every earlier run of the same item; `/api/history` numbers them and gives each review the id `<main commit>_<PR commit>_<n>` (n counts reviews of that exact pair) |
 | `data/chats/<key>.json` | the chat messages, tagged with the session they belong to |
 | `data/usage.jsonl` | one row per Claude run: cost, tokens, duration, mode |
 | `data/actions.jsonl` | the audit log of GitHub writes |
