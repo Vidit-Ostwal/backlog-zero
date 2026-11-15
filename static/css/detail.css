@@ -175,3 +175,6 @@ details.rvc{margin-top:8px}details.rvc summary{cursor:pointer;color:var(--accent
 @media(max-width:700px){.dgrid{grid-template-columns:1fr}.dsheet{border-left:0;border-top:2px solid var(--line);padding:12px 0 0}
   .lr>summary,.lr>.lh{grid-template-columns:22px minmax(0,1fr) 12px;padding:10px 14px}.lr .lv{grid-column:2;white-space:normal}.lr>summary .ln{grid-column:2}.lb{padding:2px 14px 14px}}
 @media(prefers-reduced-motion:reduce){.lr>summary::after{transition:none}}
+.oldban{position:relative}.oldban:has(>.xbtn){padding-right:40px}
+.xbtn{position:absolute;top:8px;right:8px;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:inherit;display:grid;place-items:center;opacity:.7}
+.xbtn:hover{opacity:1;background:rgba(0,0,0,.08)}

@@ -110,13 +110,17 @@ function reviewsHTML(p){
   return `<details style="margin-top:6px;font-size:12.5px" class="mut"><summary>Review <code>${esc(hs[0].review_id)}</code>: review ${n} of this PR${pairs>1?`, ${pairs} on these exact commits`:""}</summary>
     <div style="margin-top:6px">Format: main commit, PR commit, then how many times that pair was reviewed.${hs.map(x=>`<div class="hrow"><code>${esc(x.review_id)}</code><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${x.mode==="resume"?"Continued session":"New session"}, ${money(x.cost)}</span></div>`).join("")}</div></details>`;
 }
+// Dismissed for these exact commits: it comes back if the PR or its base branch moves again.
+const bannerKey=(p,c)=>`${repo()}#${p.number}:${c.cur.head}:${c.cur.base_sha||""}`;
+const bannerOff=k=>{if(S.bannerOff[k]!==undefined)return S.bannerOff[k];try{return S.bannerOff[k]=!!localStorage["bo:"+k]}catch{return false}};
+function dismissBanner(k){S.bannerOff[k]=true;try{localStorage["bo:"+k]="1"}catch{}renderDetail()}
 function changedBanner(p,r2){
-  const c=commitChanges(p,r2);if(!c||(!c.prMoved&&!c.baseMoved)||p.state!=="OPEN"||busy("pr",p.number))return"";
+  const c=commitChanges(p,r2);if(!c||(!c.prMoved&&!c.baseMoved)||p.state!=="OPEN"||busy("pr",p.number)||bannerOff(bannerKey(p,c)))return"";
   const parts=[];
   if(c.prMoved)parts.push(sinceInner(p,r2)||`The PR has new commits (reviewed <code>${esc(c.rv.head.slice(0,9))}</code>, now <code>${esc(c.cur.head.slice(0,9))}</code>).`);
   if(c.baseMoved)parts.push(`${esc(c.cur.base)} has moved (reviewed <code>${esc(c.rv.base)}</code>, now <code>${esc(c.cur.base_sha.slice(0,9))}</code>).`);
   const hasSess=!!S.reports["issue"+S.items[S.sel]?.number]?.meta?.session_id;
-  return `<div class="oldban" style="margin-top:12px"><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
+  return `<div class="oldban" style="margin-top:12px"><button class="xbtn" data-dismiss="${esc(bannerKey(p,c))}" aria-label="Hide this notice" title="Hide this notice. It comes back if the commits change again.">${ic("x",14)}</button><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
     <div class="vact"><button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Continue the issue's Claude session":"Analyze the issue first"}">Re-run in issue session</button><button class="btn" data-pr="${p.number}">Re-run in new session</button></div></div></div>`;
 }
 function rebaseBanner(p,r2){   // what the app did before the review: the branch state against the latest base branch
