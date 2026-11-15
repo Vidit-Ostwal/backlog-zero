@@ -1,4 +1,6 @@
-# Triage Desk
+# Backlog Zero
+
+**Claude reproduces the bug and checks the PR. You make the call.**
 
 A local web app that helps maintainers get through a large backlog of GitHub issues and pull requests.
 

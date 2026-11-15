@@ -1,4 +1,4 @@
-"""The core of the desk: analyze an issue, review a PR, continue the conversation, update a report."""
+"""The core of the app: analyze an issue, review a PR, continue the conversation, update a report."""
 import json
 import re
 import time

@@ -7,7 +7,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from .analysis import analyze, chat_run, refresh_report
-from .config import (BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
+from .config import (APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
             elif path == "/api/config":
-                self.send_json({"default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET, "project_name": PROJECT_NAME,
+                self.send_json({"app_name": APP_NAME, "app_tagline": APP_TAGLINE, "default_repo": DEFAULT_REPO, "parallel": PARALLEL, "budget": BUDGET, "project_name": PROJECT_NAME,
                                 "gate_limit": GATE_LIMIT, "suggest_labels": SUGGEST_LABELS, "page_size": PAGE_SIZE})
             elif path == "/api/auth":
                 self.send_json(auth_status())
@@ -273,5 +273,5 @@ def main():
     if missing:
         raise SystemExit(f"Missing required tools on PATH: {', '.join(missing)}")
     threading.Thread(target=sweeper, daemon=True).start()  # first pass now, then every SYNC_EVERY_MIN minutes
-    print(f"PR triage running at http://{HOST}:{PORT}  (repo: {DEFAULT_REPO})")
+    print(f"{APP_NAME} running at http://{HOST}:{PORT}  (repo: {DEFAULT_REPO})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

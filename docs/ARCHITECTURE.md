@@ -3,7 +3,7 @@
 ## What the program is for
 
 A maintainer faces hundreds of issues and PRs. Reading each one properly takes longer than there is time for. The
-desk reads, reproduces and cross-checks them first and produces a short, evidence-backed summary, so the maintainer
+app reads, reproduces and cross-checks them first and produces a short, evidence-backed summary, so the maintainer
 spends their time on the decision. It never replaces the decision: anything that changes GitHub waits for a click.
 
 Principles that shape the code:

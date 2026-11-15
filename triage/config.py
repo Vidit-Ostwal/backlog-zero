@@ -1,9 +1,9 @@
-"""Every setting of the triage desk, in one place.
+"""Every setting of the app, in one place.
 
 Each value can be changed with an environment variable, or with a `.env` file next to `server.py` (see `.env.example`).
 The defaults are the ones this app was built with, for the CrewAI repository. Everything that is specific to one
 repository (its name, what counts as "on topic", its labels, its toolchain) lives in this file and nowhere else, so
-pointing the desk at another project is a configuration change, not a code change.
+pointing the app at another project is a configuration change, not a code change.
 """
 import os
 import re
@@ -45,7 +45,11 @@ def env_list(name, default):
     return items or list(default)
 
 
-# ---------- the repository this desk works on ----------
+# ---------- the name shown in the UI ----------
+APP_NAME = env("TRIAGE_APP_NAME", "Backlog Zero")
+APP_TAGLINE = env("TRIAGE_APP_TAGLINE", "Claude reproduces the bug and checks the PR. You make the call.")
+
+# ---------- the repository this app works on ----------
 DEFAULT_REPO = env("TRIAGE_REPO", "crewAIInc/crewAI")            # owner/name, shown first; editable in the UI
 PROJECT_NAME = env("TRIAGE_PROJECT_NAME", "CrewAI")              # used in the UI ("Not about CrewAI")
 PROJECT_SCOPE = env("TRIAGE_PROJECT_SCOPE",                      # what "on topic" means: used by the relevance check

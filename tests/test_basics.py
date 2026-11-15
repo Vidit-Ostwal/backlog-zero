@@ -104,5 +104,12 @@ class StaticTests(unittest.TestCase):
             self.assertTrue((ROOT / ref.lstrip("/")).is_file(), ref)
 
 
+class BrandTests(unittest.TestCase):
+    def test_the_name_is_a_setting(self):
+        from triage import config
+        self.assertTrue(config.APP_NAME and config.APP_TAGLINE)
+        self.assertIn(config.APP_NAME, (ROOT / "static" / "index.html").read_text())   # the page default matches
+
+
 if __name__ == "__main__":
     unittest.main()
