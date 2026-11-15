@@ -5,6 +5,8 @@ asked to do. The files are read on every use, so an edit takes effect on the nex
 To change a prompt without touching the repository's copy, put a file with the same name in `TRIAGE_PROMPTS_DIR`
 (only the files you provide are replaced). See docs/PROMPTS.md for the placeholders each prompt receives.
 """
+import re
+
 from . import config
 from .config import ROOT
 
@@ -18,10 +20,9 @@ def _read(name):
 
 def read_rules(name):
     """The maintainer rules in `prompts/<name>.md`: one `- rule` line each. A missing file means no rules."""
-    for d in (config.PROMPTS_DIR, _DEFAULT_DIR):
-        f = d / f"{name}.md"
-        if f.exists():
-            return [x[2:].strip() for x in f.read_text().splitlines() if x.startswith("- ") and x[2:].strip()]
+    f = config.PROMPTS_DIR / f"{name}.md"          # rules are the user's own data: only ever read from where they are written
+    if f.exists():
+        return [x[2:].strip() for x in f.read_text().splitlines() if x.startswith("- ") and x[2:].strip()]
     return []
 
 
@@ -44,8 +45,8 @@ class Prompt:
         block = RULES_HEAD + "".join(f"- {r}\n" for r in rules) + "\n"
         if escape:                      # the body is a format template; the rules are plain text
             block = block.replace("{", "{{").replace("}", "}}")
-        i = body.find("<untrusted>")
-        return body[:i] + block + body[i:] if i >= 0 else body + "\n" + block
+        m = re.search(r"^<untrusted>$", body, re.M)       # the tag on its own line, not the word in "inside <untrusted> tags"
+        return body[:m.start()] + block + body[m.start():] if m else body + "\n" + block
 
     def format(self, **values):
         defaults = {"project_scope": config.PROJECT_SCOPE, "env_hint": config.ENV_HINT, "test_command": config.TEST_COMMAND,

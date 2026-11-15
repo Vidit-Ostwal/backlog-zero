@@ -258,7 +258,10 @@ class RulesTests(unittest.TestCase):
         rules.apply_rules([{"target": "issue", "rule": "Return {json} when unsure."}])
         out = prompts.PROMPT_ISSUE.format(repo="o/r", number=1, head="h", limit=100, labels="", meta="M")
         self.assertIn("- Return {json} when unsure.", out)
-        self.assertLess(out.index("Maintainer rules"), out.index("<untrusted>"))
+        i = out.index("Maintainer rules")
+        self.assertLess(i, out.index("\n<untrusted>\n"))
+        self.assertIn("inside <untrusted> tags was written", out)        # the sentence in common.md is left whole
+        self.assertGreater(i, out.index("Return ONLY the structured report."))
         self.assertNotIn("Maintainer rules", base)
         self.assertNotIn("Maintainer rules", prompts.PROMPT_PR.format(repo="o/r", number=1, head="h", base="b", gate="", rebase="", limit=100,
                                                                        labels="", issue="", feedback="", meta="", diff="", preface="", head_note="",
