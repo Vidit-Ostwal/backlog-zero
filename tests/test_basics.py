@@ -1,0 +1,108 @@
+"""Offline tests: no network, no GitHub, no Claude. Run with: python3 -m unittest discover -s tests"""
+import importlib
+import json
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+ISSUE = dict(repo="o/r", number=1, head="/w/head", limit=100, labels="- a: b", meta="{}")
+PR = dict(ISSUE, base="/w/base", preface="", head_note="(cwd)", diff="", gate="G", feedback="{}", issue="{}")
+
+
+class PromptTests(unittest.TestCase):
+    def test_every_prompt_renders_with_the_values_the_code_passes(self):
+        from triage import prompts
+        for name, prompt, values in (("issue", prompts.PROMPT_ISSUE, ISSUE), ("pr", prompts.PROMPT_PR, PR),
+                                     ("same session", prompts.PREFACE_SAME, {"issue": 1}),
+                                     ("refresh", prompts.PROMPT_REFRESH, {"facts": "x"}), ("chat", prompts.PROMPT_CHAT, {"message": "m"})):
+            text = prompt.format(**values)
+            self.assertFalse(re.search(r"\{[a-z_]+\}", text), f"{name}: a placeholder was left unfilled")
+
+    def test_settings_flow_into_the_issue_prompt(self):
+        saved = {k: os.environ.get(k) for k in ("TRIAGE_PROJECT_SCOPE", "TRIAGE_TEST_COMMAND")}
+        os.environ["TRIAGE_PROJECT_SCOPE"], os.environ["TRIAGE_TEST_COMMAND"] = "the Foo library", "`npm test`"
+        try:
+            from triage import config, prompts
+            importlib.reload(config); importlib.reload(prompts)
+            text = prompts.PROMPT_ISSUE.format(**ISSUE)
+            self.assertIn("(the Foo library)", text)
+            self.assertIn("`npm test`", text)
+        finally:
+            for k, v in saved.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            importlib.reload(config); importlib.reload(prompts)
+
+    def test_prompts_mark_outside_text_as_untrusted(self):
+        for name in ("common", "issue", "pr"):
+            self.assertIn("untrusted", (ROOT / "prompts" / f"{name}.md").read_text(), name)
+
+
+class GateTests(unittest.TestCase):
+    def test_tests_and_docs_do_not_count_and_the_limit_is_exclusive(self):
+        from triage.gate import gate_from_files
+        g = gate_from_files([{"path": "src/a.py", "additions": 60, "deletions": 39},
+                             {"path": "src/tests/t.py", "additions": 500, "deletions": 0},
+                             {"path": "docs/x.md", "additions": 50, "deletions": 0}])
+        self.assertEqual((g["added"], g["removed"], g["changed"], g["passes"]), (60, 39, 99, True))
+        self.assertEqual((g["excluded"]["tests"], g["excluded"]["docs"]), (500, 50))
+        self.assertFalse(gate_from_files([{"path": "a.py", "additions": 100, "deletions": 0}])["passes"])
+
+    def test_a_folder_name_must_match_exactly(self):
+        from triage.gate import gate_from_files
+        self.assertEqual(gate_from_files([{"path": "src/contest/a.py", "additions": 5, "deletions": 0}])["changed"], 5)
+
+
+class SchemaTests(unittest.TestCase):
+    def test_required_fields_are_defined(self):
+        from triage.schemas import ISSUE_SCHEMA, PR_SCHEMA
+        for schema in (ISSUE_SCHEMA, PR_SCHEMA):
+            self.assertFalse(set(schema["required"]) - set(schema["properties"]))
+            json.dumps(schema)                      # must be serializable: it is passed to the claude CLI
+
+    def test_both_reports_carry_next_steps_and_labels(self):
+        from triage.schemas import ISSUE_SCHEMA, PR_SCHEMA
+        for schema in (ISSUE_SCHEMA, PR_SCHEMA):
+            self.assertTrue({"next_steps", "suggested_labels", "verdict"} <= set(schema["required"]))
+
+
+class PolicyTests(unittest.TestCase):
+    def job(self):
+        from triage.state import new_job
+        return new_job("test-job")
+
+    def test_a_pr_over_the_gate_is_never_merge(self):
+        from triage.policy import enforce_gate
+        report = {"verdict": "merge", "verdict_reason": "ok", "review_action": "approve"}
+        enforce_gate("pr", report, {"passes": False, "changed": 300, "limit": 100}, [], self.job())
+        self.assertEqual((report["verdict"], report["review_action"]), ("needs_human", "comment"))
+
+    def test_open_requested_changes_block_merge(self):
+        from triage.policy import enforce_feedback
+        report = {"verdict": "merge", "verdict_reason": "ok", "review_action": "approve"}
+        enforce_feedback(report, {"decision": "CHANGES_REQUESTED"}, self.job())
+        self.assertEqual(report["verdict"], "needs_human")
+
+    def test_a_clean_pr_keeps_its_verdict(self):
+        from triage.policy import enforce_feedback, enforce_gate
+        report = {"verdict": "merge", "verdict_reason": "ok", "review_action": "approve"}
+        enforce_gate("pr", report, {"passes": True, "changed": 5, "limit": 100}, [], self.job())
+        enforce_feedback(report, {"decision": "APPROVED"}, self.job())
+        self.assertEqual(report["verdict"], "merge")
+
+
+class StaticTests(unittest.TestCase):
+    def test_index_only_references_files_that_exist(self):
+        html = (ROOT / "static" / "index.html").read_text()
+        refs = re.findall(r'(?:src|href)="(/static/[^"]+)"', html)
+        self.assertGreater(len(refs), 10)
+        for ref in refs:
+            self.assertTrue((ROOT / ref.lstrip("/")).is_file(), ref)
+
+
+if __name__ == "__main__":
+    unittest.main()

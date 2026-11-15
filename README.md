@@ -1,27 +1,124 @@
-# PR Triage (local)
+# Triage Desk
 
-Local UI that lists open PRs / issues of a GitHub repo and runs one headless Claude session per item,
-returning: summary, root cause, reproduction, fail-on-base / pass-on-branch test evidence, changes, impact,
-risks, and a merge verdict.
+A local web app that helps maintainers get through a large backlog of GitHub issues and pull requests.
 
-## Prerequisites
-- `gh auth login` (the app uses your gh login)
-- `claude` CLI, logged in
-- `git`, `uv`, Python 3.9+
+For each issue it starts one Claude session that reads the issue, reproduces the bug, finds the root cause and
+writes a short report: what it is, how bad it is, whether it reproduces, how big the fix is, and what to do next.
+For each pull request it checks whether the change is minimal, whether it really fixes the issue, whether the issue's
+failing test now passes, whether the tests are enough, and what reviewers already said. You read a one-screen
+summary instead of the whole thread, and you decide.
 
-## Run
-    cd ~/Desktop/pr-triage && python3 server.py      # then open http://127.0.0.1:8765
+It runs entirely on your machine, with your own `gh` login and `claude` login. **Nothing is written to GitHub
+unless you click a button and confirm it.**
 
-Env vars: `TRIAGE_REPO` (default crewAIInc/crewAI), `TRIAGE_MODEL`, `TRIAGE_BUDGET_USD` (per item, default 3),
-`TRIAGE_PARALLEL` (default 2), `PORT`.
+## What you can do with it
 
-## Notes
-- Reports are saved in `data/`; clones and temporary worktrees live in `work/` (safe to delete).
-- WARNING: the session runs the PR's code and tests (`uv run`, `pytest`) on your machine. Do not point it at
-  PRs from authors you don't trust without a sandbox/container.
-- Claude cannot comment, push, or merge; `gh` is only used by the server for read-only data.
+| Area | What it gives you |
+| --- | --- |
+| **Issues** | A list of open issues with their related PRs, the size of the smallest PR (`+X −Y`, tests and docs not counted), and a verdict. One click starts an analysis. |
+| **Issue report** | A decision first (fix ready to merge, needs a fix, needs info, close), then a one-sentence summary, severity, reproduction with a ready-to-commit failing test, root cause with file and line, fix size, and recommended next steps. |
+| **PR review** | Check tiles for the size gate, minimal change, fixes the issue, the issue's own test, tests in the PR, and earlier review feedback. Plus a drafted review comment. |
+| **Chat** | Talk to the same Claude session that did the analysis: ask it to validate a test, run a tool, or revise its report. |
+| **Actions** | Close an issue with a comment, approve / comment / request changes on a PR, add a suggested label, approve a first-time contributor's workflows, update or rebase a PR branch. Each opens a preview first and is recorded in an audit log. |
+| **Guard rails** | A PR over the size gate can never be marked "merge"; neither can one with open requested changes; approving is disabled if the PR changed since the review. |
+| **Tracking** | Cost and tokens of every run, what was analyzed and closed or merged afterwards, a notification bell, and a queue of running jobs. |
+
+## Requirements
+
+- Python 3.9 or newer (standard library only, nothing to install)
+- [`gh`](https://cli.github.com/), signed in: `gh auth login`
+- [`claude`](https://claude.com/claude-code), signed in
+- `git`, and whatever your repository needs to run its tests (the defaults assume `uv`)
+
+## Quick start
+
+```bash
+gh auth login                  # once
+cd pr-triage
+python3 server.py              # then open http://127.0.0.1:8765
+```
+
+Pick an issue and press **Analyze with Claude**. The first run clones the repository into `work/`, which takes a while.
+
+## Using it for another repository
+
+Everything that is specific to one repository is a setting, and the defaults are the ones this app was built with
+(the CrewAI repository). Copy `.env.example` to `.env` and change what differs:
+
+```bash
+TRIAGE_REPO=acme/widgets
+TRIAGE_PROJECT_NAME=Widgets
+TRIAGE_PROJECT_SCOPE=the Widgets library, its CLI and docs
+TRIAGE_SUGGEST_LABELS=good-first-issue,vendor-pitch
+TRIAGE_MAX_LINES=150
+```
+
+Python projects that use `uv` and `pytest` need nothing else. For another toolchain, set `TRIAGE_TEST_COMMAND`,
+`TRIAGE_TEST_FRAMEWORK`, `TRIAGE_ENV_HINT`, `TRIAGE_AUDIT_HINT`, `TRIAGE_ALLOWED_TOOLS` and
+`TRIAGE_REQUIRED_TOOLS`. If the wording of the prompts does not fit your project, override single prompt files
+(see below). Every variable is documented in [`.env.example`](.env.example) and defined in
+[`triage/config.py`](triage/config.py), which is the only place that knows about a particular repository.
+
+## The prompts
+
+What Claude is asked to do is written in plain text files, not in code:
+
+- [`prompts/issue.md`](prompts/issue.md) is the issue triage prompt
+- [`prompts/pr.md`](prompts/pr.md) is the PR review prompt
+- [`prompts/common.md`](prompts/common.md) is the shared opening (role, tone, untrusted input)
+
+They are read on every run, so an edit applies to the next analysis without restarting. To keep the originals and
+replace only some, put files with the same names in a folder and set `TRIAGE_PROMPTS_DIR`. What each prompt expects
+and how the answer is validated is explained in [`docs/PROMPTS.md`](docs/PROMPTS.md).
+
+## How it works
+
+```
+ browser (static/)  ──►  triage/api.py  ──►  triage/analysis.py ──►  claude CLI  (one session per item, in a git worktree)
+        ▲                    │                    │
+        │                    ▼                    ├──►  triage/gitrepo.py       local clone, worktrees, cleanup
+   notifications        triage/github_*.py        ├──►  triage/github_read.py   issues, PRs, labels, CI, feedback
+   (events log)         gh CLI                    └──►  triage/store.py         reports, history, chats, ledger, audit log
+```
+
+1. The UI lists issues through GitHub's API and shows each one's related PRs.
+2. **Analyze** creates a checkout of the default branch (and of the PR branch for a PR) and starts `claude` with the
+   prompt from `prompts/` and a JSON schema from `triage/schemas.py`. It may read code and run tests; it cannot push
+   and cannot talk to GitHub.
+3. Progress streams into the UI. The structured report is checked against the rules in `triage/policy.py` (size gate,
+   requested changes) and saved with the session id, so the conversation can continue.
+4. Actions that change GitHub are separate requests from the UI, made only after a confirmation.
+
+More detail, including the module map, is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Safety
+
+- **Reading** goes through `gh`. **Writing** (close, review, label, approve workflows, update branch) happens only
+  from a confirmed click in the UI, and every attempt is appended to `data/actions.jsonl`.
+- A Claude session can only run what `TRIAGE_ALLOWED_TOOLS` lists. `git push` and `rm -rf` are refused, and `gh` is
+  not available to it.
+- Text written by outside contributors is passed to Claude marked as untrusted data, and the prompts tell it not to
+  follow instructions found there. Running a PR's tests still runs the PR's code on your machine: use a sandbox or a
+  disposable machine for PRs from authors you do not trust.
+- The server listens on `127.0.0.1` only.
+
+## Files on disk
+
+```
+data/      reports, history, chats: what Claude concluded            (small, yours to keep)
+           usage.jsonl, actions.jsonl, events.jsonl: cost, audit log, notifications
+work/      the repository clone and temporary checkouts              (large, rebuilt on demand, safe to delete)
+```
+
+Neither folder is committed to git. Checkouts of merged or closed items are removed automatically.
 
 ## Development
-This folder is a local git repository. `work/` (clones and checkouts) and `data/` (reports, chats, usage) are ignored.
-- `scripts/changes.sh [--cached | range]` shows `+` and `-` line counts for code, not counting test and docs folders.
-- A commit hook (`.githooks`, enabled with `git config core.hooksPath .githooks`) adds that count to every commit message.
+
+```bash
+python3 -m unittest discover -s tests     # offline tests: prompts, settings, size gate, verdict rules
+```
+
+- `scripts/changes.sh` counts `+` and `-` lines of code, not counting test and docs folders (the same rule as the
+  gate). A commit hook (`git config core.hooksPath .githooks`) adds that count to commit messages.
+- The front end is plain HTML, CSS and JavaScript in `static/`, with no build step. Scripts load in the order listed
+  in `static/index.html`.

@@ -67,7 +67,7 @@ TIMEOUT = env_int("TRIAGE_TIMEOUT_MIN", 25) * 60                 # a run is stop
 # Toolchain hints that are written into the prompts. Defaults suit a Python project that uses uv and pytest.
 ENV_HINT = env("TRIAGE_ENV_HINT",
                "Python env: use `uv run ...` inside the worktree (do not install anything globally). If the environment\n"
-               "cannot be set up, say `unknown` rather than guessing. Keep each test run focused (specific files / -k).")
+               "cannot be set up, say `unknown` rather than guessing. Keep each test run focused (specific files / -k).").replace("\\n", "\n")
 TEST_FRAMEWORK = env("TRIAGE_TEST_FRAMEWORK", "pytest")
 TEST_COMMAND = env("TRIAGE_TEST_COMMAND", "`uv run pytest <file> -x -q`")
 AUDIT_HINT = env("TRIAGE_AUDIT_HINT", "`uvx pip-audit` or `uv tree`")

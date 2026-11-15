@@ -1,0 +1,14 @@
+# Prompts
+
+These files are the instructions Claude receives. They are plain text, read on every use, so you can edit one and
+the next run uses it without restarting the server. See `docs/PROMPTS.md` for what each one does and which
+`{placeholders}` it expects.
+
+| File | Used for |
+| --- | --- |
+| `common.md` | The first lines of both the issue and the PR prompt: role, tone, untrusted input, tooling |
+| `issue.md` | Triage an issue: relevance, reproduce, root cause, fix size, labels, next steps |
+| `pr.md` | Review a PR: minimal? fixes the issue? issue's test? tests enough? existing feedback? |
+| `pr_same_session.md` | Added in front of the PR prompt when the review continues the issue's session |
+| `refresh.md` | "Update your report" after a conversation |
+| `chat.md` | Wraps a message typed into the chat |
