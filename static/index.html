@@ -286,6 +286,8 @@ body.dragging{cursor:col-resize;user-select:none}
 .ch-in{display:flex;gap:8px;padding:10px 14px 14px;align-items:flex-end}.ch-in textarea{flex:1}
 .chat .live{margin:0;border-radius:0;border-left:0;border-right:0}
 .qi{white-space:nowrap}.qi>span:nth-child(2){flex:none}.qi>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fl{list-style:none;padding:0!important;margin:6px 0 0}.fl li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0}
+.add{color:var(--merge);font-weight:600}.del{color:var(--bad);font-weight:600}
 /* ===== responsive ===== */
 @media(max-width:820px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"list"}
@@ -570,8 +572,9 @@ const TYPE={bug:"Bug",feature:"Feature request",question:"Question",docs:"Docs",
 const bdg=(t,c)=>`<span class="bdg ${c}">${esc(t)}</span>`;
 const REL={promotional:"Promotional",spam:"Spam",off_topic:"Not about CrewAI",unclear:"Relevance unclear"};
 function chips(b){if(!b)return"";if(b.relevance&&REL[b.relevance]&&b.relevance!=="unclear")return bdg(REL[b.relevance],"bad");return [PRI[b.priority]&&bdg(...PRI[b.priority]),SEV[b.severity]&&bdg(...SEV[b.severity]),SIZE[b.fix_size]&&bdg(...SIZE[b.fix_size])].filter(Boolean).join("")}
-const GATE_TIP=g=>`${g.changed}${g.truncated?"+":""} changed lines outside tests and docs (limit ${g.limit}). Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.`;
-const gateBdg=g=>bdg(g.truncated?"Over "+g.limit+" lines":`${g.changed} lines`,g.passes?"ok":"bad").replace("<span",`<span title="${esc(GATE_TIP(g))}"`);
+const pm=g=>g.added!=null?`+${g.added} \u2212${g.removed}${g.truncated?"+":""}`:`${g.changed}${g.truncated?"+":""} lines`;
+const GATE_TIP=g=>`${g.changed}${g.truncated?"+":""} changed lines in ${g.files} main file${g.files===1?"":"s"} (limit ${g.limit}). Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.`;
+const gateBdg=g=>bdg(pm(g),g.passes?"ok":"bad").replace("<span",`<span title="${esc(GATE_TIP(g))}"`);
 function bestGate(rel){const o=(rel||[]).filter(p=>p.state==="OPEN"&&p.gate);if(!o.length)return null;
   return o.reduce((a,b)=>(b.gate.passes&&!a.gate.passes)||(b.gate.passes===a.gate.passes&&b.gate.changed<a.gate.changed)?b:a)}
 const briefOf=R=>R?{...Object.fromEntries(["priority","severity","fix_size","type","reproduced"].filter(k=>R[k]).map(k=>[k,R[k]])),...(R.relevance?{relevance:R.relevance.verdict}:{})}:null;
@@ -670,7 +673,7 @@ function analysisHTML(it,R,r,b){
     ({yes:bdg("Reproduced","ok"),no:bdg("Not reproduced","bad"),unable:bdg("Could not reproduce","warn")})[R.reproduced],
     SIZE[R.fix_size]&&bdg(...SIZE[R.fix_size]),PRI[R.priority]&&bdg(PRI[R.priority][0]+" priority",PRI[R.priority][1]),
     R.good_first_issue&&bdg("Good first issue","human"),
-    (()=>{const b=bestGate(it.related);return b?(b.gate.passes?bdg(`PR #${b.number} is ${b.gate.changed} lines, under the ${b.gate.limit}-line gate`,"ok"):bdg(`Smallest open PR is ${b.gate.changed}${b.gate.truncated?"+":""} lines, over the ${b.gate.limit}-line gate`,"bad")):""})(),
+    (()=>{const b=bestGate(it.related);return b?(b.gate.passes?bdg(`PR #${b.number} changes ${pm(b.gate)}, under the ${b.gate.limit}-line gate`,"ok"):bdg(`Smallest open PR changes ${pm(b.gate)}, over the ${b.gate.limit}-line gate`,"bad")):""})(),
     R.gate_downgraded?bdg("Held back by the size gate","warn"):"",
     R.already_fixed==="yes"?bdg("Already fixed on main","warn"):R.already_fixed==="maybe"?bdg("May be fixed on main","warn"):"",
     (R.duplicate_of||[]).length?bdg("Duplicate of "+R.duplicate_of.map(n=>"#"+n).join(", "),"warn"):""].filter(Boolean).join("");
@@ -714,7 +717,8 @@ function reviewHTML(pr,g){
   const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests;
   const mt=MIN_T[m.verdict]||[m.verdict,"mute"],st=SOLVE_T[s.verdict]||[s.verdict,"mute"],su=SUFF_T[r.sufficient]||[r.sufficient,"mute"];
   const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
-  const gr=g?`<dt>Size gate</dt><dd><div class="pl">${bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad")}<span>${g.changed}${g.truncated?"+":""} changed lines outside tests and docs, limit ${g.limit}</span></div><span class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</span>${pr.gate_downgraded?"<span>The verdict was lowered because of this gate.</span>":""}</dd>`:"";
+  const gr=g?`<dt>Size gate</dt><dd><div class="pl">${bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad")}<span><b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}</span></div><span class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</span>
+${pr.gate_downgraded?"<span>The verdict was lowered because of this gate.</span>":""}</dd>`:"";
   return `<dl class="rv"><div class="sum">${esc(pr.summary)}</div>${gr}
   <dt>Minimal?</dt><dd><div class="pl">${bdg(...mt)}</div>${m.note?`<span>${esc(m.note)}</span>`:""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</dd>
   <dt>Solves the issue?</dt><dd><div class="pl">${bdg(...st)}${s.issue?`<span class="mut">issue #${s.issue}</span>`:""}</div><span>${esc(s.evidence)}</span></dd>
@@ -724,6 +728,10 @@ function reviewHTML(pr,g){
    ${r.added.length?`<details><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}</dd></dl>`;
 }
 const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
+function filesHTML(p){
+  const g=p.gate;if(!g||!(g.files_list||[]).length)return"";
+  return `<details class="rvc"><summary>Main files changed: ${pm(g)} in ${g.files} file${g.files===1?"":"s"}</summary><ul class="fl">${g.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">\u2212${f.deletions}</span></li>`).join("")}${g.files>g.files_list.length?`<li class="mut">and ${g.files-g.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</div></details>`;
+}
 function wfBanner(p){
   const w=S.wf[p.number];if(!w||!w.runs||!w.runs.length||p.state!=="OPEN")return"";
   const names=[...new Set(w.runs.map(r=>r.name))];
@@ -747,7 +755,7 @@ function prsHTML(it){
       <div><h4><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1)}</span><span>${esc(p.author)}</span><span>${p.relation==="fixes"?"Says it fixes this":p.relation==="linked"?"Linked to this issue":"Mentions this issue"}</span><span>Updated ${ago(p.updatedAt)} ago</span>${p.gate?gateBdg(p.gate):""}${moved(p,r2)?bdg("New commits since this review","warn"):""}${v?`<span class="vchip ${v}">${VT[v]}</span>`:""}${r2?.meta?`<span>${r2.meta.mode==="resume"?"Same session":"New session"}, ${money(r2.meta.cost_usd)}, ${tk((r2.meta.tokens?.input||0)+(r2.meta.tokens?.cache_creation||0)+(r2.meta.tokens?.cache_read||0))} tokens in, ${tk(r2.meta.tokens?.output)} out</span>`:""}</div>
       ${asm[p.number]?`<div class="assess">${esc(asm[p.number])}</div>`:""}
-      ${wfBanner(p)}${reviewHTML(pr,p.gate)}${reviewActions(p,pr)}${prChat(p,pr)}
+      ${filesHTML(p)}${wfBanner(p)}${reviewHTML(pr,p.gate)}${reviewActions(p,pr)}${prChat(p,pr)}
       ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}</div>
       <div class="acts">${p.state==="OPEN"?(b?'<button class="btn sm" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn sm primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${pr?"Redo in issue session":"Continue issue session"}</button><button class="btn sm" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"New session"}</button>`):""}${r2?.meta?.session_id?`<button class="btn sm" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Continue chat</button>`:""}</div></div>`}).join("")}</div>`;
 }

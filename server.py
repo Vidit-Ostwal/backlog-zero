@@ -144,25 +144,31 @@ DISALLOWED_TOOLS = ",".join(["Bash(git push *)", "Bash(git remote *)", "Bash(rm 
 
 # ---------- size gate ----------
 def gate_from_files(files, truncated=False):
-    """Changed lines (added + deleted) outside test and docs folders. Passes when fewer than GATE_LIMIT."""
-    changed = n = tests = docs = 0
+    """Added/removed lines in main code, not counting files inside test/tests or docs/doc folders.
+    Passes when added + removed is fewer than GATE_LIMIT."""
+    added = removed = tests = docs = 0
+    counted = []
     for f in files:
-        c = (f.get("additions") or 0) + (f.get("deletions") or 0)
+        a, d = f.get("additions") or 0, f.get("deletions") or 0
         folders = f["path"].lower().split("/")[:-1]
         if any(x in ("test", "tests") for x in folders):
-            tests += c
+            tests += a + d
         elif any(x in ("docs", "doc") for x in folders):
-            docs += c
+            docs += a + d
         else:
-            changed += c
-            n += 1
-    return {"changed": changed, "files": n, "excluded": {"tests": tests, "docs": docs}, "limit": GATE_LIMIT,
-            "truncated": truncated, "passes": changed < GATE_LIMIT and not truncated}
+            added += a
+            removed += d
+            counted.append({"path": f["path"], "additions": a, "deletions": d})
+    counted.sort(key=lambda x: -(x["additions"] + x["deletions"]))
+    changed = added + removed
+    return {"changed": changed, "added": added, "removed": removed, "files": len(counted), "files_list": counted[:15],
+            "excluded": {"tests": tests, "docs": docs}, "limit": GATE_LIMIT, "truncated": truncated,
+            "passes": changed < GATE_LIMIT and not truncated}
 
 
 def gate_text(g):
     more = " or more (too many files to count them all)" if g["truncated"] else ""
-    return (f"{g['changed']}{more} changed lines outside tests and docs in {g['files']} files "
+    return (f"+{g['added']} -{g['removed']}{more} ({g['changed']} changed lines) outside tests and docs in {g['files']} files "
             f"({g['excluded']['tests']} test lines and {g['excluded']['docs']} docs lines not counted); "
             f"limit {g['limit']}: {'PASS' if g['passes'] else 'FAIL'}")
 
