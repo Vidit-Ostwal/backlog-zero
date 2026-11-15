@@ -832,6 +832,39 @@ def storage_report():
             "total_bytes": clones + wt_bytes + dir_bytes(DATA), "worktrees": trees, "last_sweep": dict(last_sweep)}
 
 
+EVENTS = DATA / "events.jsonl"
+_last_event_id = 0
+VERDICT_LABEL = {"merge": "Fix ready to merge", "needs_changes": "Fix needs work", "needs_human": "Needs a maintainer",
+                 "close": "Close", "needs_info": "Needs more info"}
+
+
+def notify(typ, title, detail="", status="ok", repo=None, issue=None, pr=None):
+    """Append a user-facing event (shown in the bell at the top right of the UI)."""
+    global _last_event_id
+    with ledger_lock:
+        eid = max(int(time.time() * 1000), _last_event_id + 1)
+        _last_event_id = eid
+        num = pr or issue
+        url = f"https://github.com/{repo}/{'pull' if pr else 'issues'}/{num}" if repo and num else None
+        with EVENTS.open("a") as f:
+            f.write(json.dumps({"id": eid, "ts": time.strftime("%Y-%m-%d %H:%M:%S"), "type": typ, "status": status,
+                                "title": title[:160], "detail": " ".join(str(detail).split())[:300], "repo": repo,
+                                "issue": issue, "pr": pr, "url": url}) + "\n")
+
+
+def events_list(after=0, limit=50):
+    rows = []
+    if EVENTS.exists():
+        for line in EVENTS.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e["id"] > after:
+                rows.append(e)
+    return rows[-limit:]
+
+
 ACTIONS = DATA / "actions.jsonl"
 CLOSE_REASONS = {"not_planned": "not planned", "duplicate": "duplicate", "completed": "completed"}
 REVIEW_FLAGS = {"approve": "--approve", "comment": "--comment", "request_changes": "--request-changes"}
@@ -840,6 +873,16 @@ REVIEW_FLAGS = {"approve": "--approve", "comment": "--comment", "request_changes
 def audit(entry):
     with ledger_lock, ACTIONS.open("a") as f:
         f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}) + "\n")
+    n, ok, repo = entry.get("number"), entry.get("ok"), entry.get("repo")
+    a = entry.get("action")
+    isissue = entry.get("kind") == "issue"
+    ok_text = {"close": f"Closed issue #{n} as {str(entry.get('reason', '')).replace('_', ' ')}", "approve": f"Approved PR #{n}",
+               "comment": f"Commented on PR #{n}", "request_changes": f"Requested changes on PR #{n}",
+               "approve_workflows": f"Approved {len(entry.get('runs') or [])} workflow runs for PR #{n}"}.get(a, f"{a} on #{n}")
+    err_text = {"close": f"Could not close issue #{n}", "approve_workflows": f"Could not approve the workflows of PR #{n}"}.get(
+        a, f"Could not post the review on PR #{n}")
+    notify("action", ok_text if ok else err_text, (entry.get("body") or "")[:140] if ok else entry.get("error", ""),
+           "ok" if ok else "error", repo=repo, issue=n if isissue else None, pr=None if isissue else n)
 
 
 def actions_list(repo):
@@ -1093,9 +1136,13 @@ def chat_run(repo, kind, number, message, ts=None):
                 drop_worktree(WORK / repo.replace("/", "__"), repo, w)
             wts.clear()
             job.update(status="done", finished=time.time())
+            notify("chat", f"Claude replied on {'PR' if kind == 'pr' else 'issue'} #{number}", text, repo=repo,
+                   issue=number if kind == "issue" else None, pr=number if kind == "pr" else None)
         except Exception as e:  # noqa: BLE001
             log(job, "error", f"Stopped: {str(e)[:300]}", "Failed")
             append_chat(key, {"role": "error", "text": str(e)[:400]})
+            notify("chat", f"The chat on {'PR' if kind == 'pr' else 'issue'} #{number} stopped", str(e), "error", repo=repo,
+                   issue=number if kind == "issue" else None, pr=number if kind == "pr" else None)
             for w in wts:
                 try:
                     drop_worktree(WORK / repo.replace("/", "__"), repo, w)
@@ -1196,8 +1243,13 @@ def refresh_report(repo, kind, number, ts=None):
                 drop_worktree(WORK / repo.replace("/", "__"), repo, w)
             wts.clear()
             job.update(status="done", finished=time.time())
+            notify("refresh", f"Report updated for {'PR' if kind == 'pr' else 'issue'} #{number}: {VERDICT_LABEL.get(report.get('verdict'), '')}",
+                   report.get("verdict_reason", ""), repo=repo, issue=number if kind == "issue" else None,
+                   pr=number if kind == "pr" else None)
         except Exception as e:  # noqa: BLE001
             log(job, "error", f"Stopped: {str(e)[:300]}", "Failed")
+            notify("refresh", f"Updating the report of {'PR' if kind == 'pr' else 'issue'} #{number} failed", str(e), "error",
+                   repo=repo, issue=number if kind == "issue" else None, pr=number if kind == "pr" else None)
             for w in wts:
                 try:
                     drop_worktree(WORK / repo.replace("/", "__"), repo, w)
@@ -1434,10 +1486,16 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             (hist / f"{int(time.time())}.json").write_text(report_path(key).read_text())
             cleanup()
             job.update(status="done", finished=time.time())
+            label = VERDICT_LABEL.get(report.get("verdict"), "")
+            notify("analysis", f"{'PR' if kind == 'pr' else 'Issue'} #{number} {'reviewed' if kind == 'pr' else 'analyzed'}: {label}",
+                   report.get("verdict_reason") or report.get("tldr", ""), repo=repo,
+                   issue=number if kind == "issue" else parent, pr=number if kind == "pr" else None)
         except Exception as e:  # noqa: BLE001
             log(job, "error", f"Stopped: {str(e)[:300]}", "Failed")
             cleanup()
             job.update(status="error", error=str(e)[:800])
+            notify("analysis", f"{'Review of PR' if kind == 'pr' else 'Analysis of issue'} #{number} failed", str(e), "error",
+                   repo=repo, issue=number if kind == "issue" else parent, pr=number if kind == "pr" else None)
         finally:
             cleanup()
 
@@ -1496,6 +1554,9 @@ class Handler(BaseHTTPRequestHandler):
                 repo, kind, q = self.params()
                 key = key_for(repo, kind, int(q["number"]))
                 self.send_json({"messages": load_chat(key), "status": (jobs.get(key + "__chat") or {}).get("status")})
+            elif path == "/api/events":
+                q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                self.send_json(events_list(int(q.get("after", 0)), min(int(q.get("limit", 50)), 200)))
             elif path == "/api/pr-feedback":
                 repo, kind, q = self.params()
                 self.send_json(pr_feedback(repo, int(q["number"])))
@@ -1599,13 +1660,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not REPO_RE.match(b.get("repo", "")):
                     return self.send_json({"error": "bad request"}, 400)
                 try:
-                    return self.send_json(sync_repo(b["repo"]))
+                    r = sync_repo(b["repo"])
+                    notify("sync", f"Synced {r['branch']}" if r["changed"] else f"{r['branch']} was already up to date",
+                           f"{r['commits']} new commits, now at {r['after']}: {r['latest']}" if r["changed"] else "", repo=b["repo"])
+                    return self.send_json(r)
                 except ValueError as e:
                     return self.send_json({"error": str(e)}, 400)
                 except Exception as e:  # noqa: BLE001
                     return self.send_json({"error": f"Could not sync: {str(e)[:300]}"}, 422)
             if route == "/api/cleanup":
-                return self.send_json(sweep(1))
+                r = sweep(1)
+                notify("cleanup", f"Freed {r['freed_bytes'] / 1e9:.1f} GB from {len(r['removed'])} merged or closed checkouts" if r["removed"]
+                       else "Nothing to free up", "")
+                return self.send_json(r)
             if route != "/api/analyze":
                 return self.send_json({"error": "not found"}, 404)
             n = int(self.headers.get("Content-Length", 0))
