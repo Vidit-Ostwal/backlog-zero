@@ -4,6 +4,8 @@ import re
 import threading
 import time
 from . import ci
+from . import live
+from . import live
 from .claude_runner import _claude_cmd, _tokens, stream_claude
 from .config import ALLOWED_TOOLS, BUDGET, DATA, DISALLOWED_TOOLS, GATE_LIMIT, MODEL, TIMEOUT, WORK
 from .feedback import feedback_for_prompt, pr_feedback
@@ -30,18 +32,35 @@ def chat_run(repo, kind, number, message, ts=None):
         log(job, "step", "Reopening the session", "Reopening the session")
         try:
             dest, sid, meta = ensure_session_dir(repo, kind, number, ts)
-            sync_session_checkout(repo, kind, number, ts)
-            extra = []
-            if kind == "pr":
-                for d in session_extra_dirs(repo, number, dest):
-                    wts.append(d)
-                    extra += ["--add-dir", str(d)]
+            name = live.session_name(kind, number, meta, load_report(key, ts))
+            strip = [(str(dest) + "/", "")]
+            clone = WORK / repo.replace("/", "__")
+
+            def start():
+                """The open session for this chat. A new one needs the checkout brought up to date and, for a PR, its extra folders."""
+                s = live.get(sid)
+                if s:
+                    return s
+                sync_session_checkout(repo, kind, number, ts)
+                extra = []
+                if kind == "pr":
+                    for d in session_extra_dirs(repo, number, dest):
+                        wts.append(d)
+                        extra += ["--add-dir", str(d)]
+                dirs = list(wts)
+                wts.clear()               # they belong to the open session now and are removed when it closes
+                return live.ensure(sid, _claude_cmd(sid, extra), dest, name, repo, kind, number,
+                                   on_close=lambda: [drop_worktree(clone, repo, w) for w in dirs])
+
             append_chat(key, {"role": "user", "text": message, "sid": sid})
             log(job, "step", "Sending your message", "Thinking")
             t0 = time.time()
-            final, _, stderr, timed_out, _sid = stream_claude(_claude_cmd(sid, extra), dest,
-                                                              PROMPT_CHAT.format(message=message), job,
-                                                              [(str(dest) + "/", "")])
+            prompt = PROMPT_CHAT.format(message=message)
+            try:
+                final, _, stderr, timed_out, _sid = live.turn(start(), prompt, job, strip)
+            except live.Gone:             # the process had ended in between: reopen the session once and send again
+                log(job, "step", "Reopening the session")
+                final, _, stderr, timed_out, _sid = live.turn(start(), prompt, job, strip)
             text = ((final or {}).get("result") or "").strip()
             if final:
                 record_usage({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "epoch": time.time(), "key": key, "repo": repo,
@@ -53,9 +72,6 @@ def chat_run(repo, kind, number, message, ts=None):
             append_chat(key, {"role": "assistant", "text": text, "sid": sid, "cost": (final or {}).get("total_cost_usd"),
                               "turns": (final or {}).get("num_turns"), "seconds": round(time.time() - t0),
                               "actions": sum(1 for e in job["events"] if e["kind"] in ("run", "read", "search", "write"))})
-            for w in wts:
-                drop_worktree(WORK / repo.replace("/", "__"), repo, w)
-            wts.clear()
             job.update(status="done", finished=time.time())
             notify("chat", f"Claude replied on {'PR' if kind == 'pr' else 'issue'} #{number}", text, repo=repo,
                    issue=number if kind == "issue" else None, pr=number if kind == "pr" else None)
@@ -108,6 +124,7 @@ def refresh_report(repo, kind, number, ts=None):
             dest, sid, meta0 = ensure_session_dir(repo, kind, number, ts)
             log(job, "step", "Syncing the clone and checking what changed on GitHub")
             sync_session_checkout(repo, kind, number, ts)
+            live.close(sid, "replaced")
             prev = load_report(key, ts) or {}
             facts = current_facts(repo, kind, number, meta0, prev.get("report"))
             extra = []
@@ -292,6 +309,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                                              meta=json.dumps(meta, indent=1)[:20000])
                 sha, extra, schema = None, [], ISSUE_SCHEMA
 
+            if sid_resume:
+                live.close(sid_resume, "replaced")    # two processes must never share one session
             cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
                    "--allowedTools", ALLOWED_TOOLS, "--disallowedTools", DISALLOWED_TOOLS,
                    "--max-budget-usd", str(BUDGET)] + extra
@@ -329,7 +348,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             report_path(key).write_text(json.dumps({
                 "report": report,
                 "log": job["events"][-300:],
-                "meta": {"repo": repo, "kind": kind, "number": number, "head_sha": sha,
+                "meta": {"repo": repo, "kind": kind, "number": number, "head_sha": sha, "title": str((meta or {}).get("title") or "")[:200],
                          "analyzed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                          "duration_s": round(time.time() - t0),
                          "cost_usd": (final or {}).get("total_cost_usd"), "tokens": tokens,

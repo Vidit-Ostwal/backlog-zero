@@ -28,20 +28,15 @@ def _result_text(c):
     return str(c or "")
 
 
-def stream_claude(cmd, cwd, prompt, job, strip):
-    """Run claude with stream-json, logging each step into the job; returns (result_event, structured_fallback, stderr)."""
+def read_turn(proc, job, strip):
+    """Read stream-json events from a running claude until its `result` event (one turn). A process kept open for chat
+    is read again for the next turn. Returns (result_event, structured_output, session_id); result_event is None when
+    the process ended first."""
     def clean(x):
         for p, r in strip:
             x = x.replace(p, r)
         return x
 
-    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    timer = threading.Timer(TIMEOUT, proc.kill)
-    timer.start()
-    err: list[str] = []
-    threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True).start()
-    proc.stdin.write(prompt)
-    proc.stdin.close()
     final, structured, names, sid = None, None, {}, None
     for line in proc.stdout:
         line = line.strip()
@@ -88,6 +83,20 @@ def stream_claude(cmd, cwd, prompt, job, strip):
                 log(job, "error" if bad else "result", clean(tail) or "(no output)")
         elif kind == "result":
             final = d
+            break
+    return final, structured, sid
+
+
+def stream_claude(cmd, cwd, prompt, job, strip):
+    """Run claude once with stream-json, logging each step into the job; returns (result_event, structured_fallback, stderr, timed_out, session_id)."""
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    timer = threading.Timer(TIMEOUT, proc.kill)
+    timer.start()
+    err: list[str] = []
+    threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True).start()
+    proc.stdin.write(prompt)
+    proc.stdin.close()
+    final, structured, sid = read_turn(proc, job, strip)
     proc.wait()
     timed_out = proc.returncode is not None and proc.returncode < 0
     timer.cancel()

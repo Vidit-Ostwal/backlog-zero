@@ -24,6 +24,7 @@ Principles that shape the code:
 | `schemas.py` | JSON schemas of the issue report and the PR review | config |
 | `state.py` | running jobs, locks, the limit on parallel runs | config |
 | `shell.py` | `run()`, a thin wrapper for subprocesses | nothing |
+| `live.py` | Chat sessions kept open between messages (stream-json on stdin), the idle reaper, the open-session list | claude_runner |
 | `rules.py` | Prompt rules from chats: suggest, check against the prompts, apply; drafts in `data/rules/` | claude_runner, prompts, store |
 | `ci.py` | CI state of reviewed PRs: background check, short history, opt-in automatic approval of held workflows (guarded) | github_read, github_write, store |
 | `store.py` | files on disk: reports, history, chats, usage ledger, audit log, events (`notify`) | config, state |
@@ -86,7 +87,7 @@ send the commit the user was looking at and are refused if it changed.
 
 Read: `/api/config /auth /list /issue /issue-related /report /history /job /jobs /chat /events /stats /usage /storage
 /actions /gate /pr-feedback /pr-since /pr-branch /pr-states /workflows /checkout /sync-status`.
-Start work: `POST /api/analyze /chat /refresh /resume /sync /cleanup /rules/suggest /rules/review`. Rules: `GET /api/rules /rules-draft`, `POST /api/rules/apply /discard /remove`.
+Sessions: `GET /api/sessions`, `POST /api/sessions/close`. Start work: `POST /api/analyze /chat /refresh /resume /sync /cleanup /rules/suggest /rules/review`. Rules: `GET /api/rules /rules-draft`, `POST /api/rules/apply /discard /remove`.
 Change GitHub: `POST /api/github/close-issue /close-pr /review /label /update-branch /approve-workflows /merge`. Approving workflows is refused when `TRIAGE_APPROVE_CI_WORKFLOWS` is false.
 
 ## Front end (`static/`)

@@ -12,7 +12,7 @@ from .config import (APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GA
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, merge_pr, review_pr, update_pr_branch
-from . import ci, rules
+from . import ci, live, rules
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/planner":
                 repo, kind, q = self.params()
                 self.send_json({"entries": planner_list(repo)})
+            elif path == "/api/sessions":
+                self.send_json(live.snapshot())
             elif path == "/api/rules":
                 self.send_json(rules.list_rules())
             elif path == "/api/rules-draft":
@@ -198,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route == "/api/sessions/close":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                return self.send_json({"closed": live.close(str(b.get("sid") or ""), "user")})
             if route.startswith("/api/rules/"):
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 try:
@@ -353,6 +358,7 @@ def main():
     if missing:
         raise SystemExit(f"Missing required tools on PATH: {', '.join(missing)}")
     threading.Thread(target=ci.watcher, daemon=True).start()  # checks CI of reviewed PRs every CI_POLL_MIN minutes
+    threading.Thread(target=live.reaper, daemon=True).start()  # closes chat sessions that sat idle too long
     threading.Thread(target=sweeper, daemon=True).start()  # first pass now, then every SYNC_EVERY_MIN minutes
     print(f"{APP_NAME} running at http://{HOST}:{PORT}  (repo: {DEFAULT_REPO})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

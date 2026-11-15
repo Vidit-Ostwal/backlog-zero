@@ -267,5 +267,74 @@ class RulesTests(unittest.TestCase):
                                                                        labels="", issue="", feedback="", meta="", diff="", preface="", head_note="",
                                                                        trivial_hint=""))
 
+
+class LiveSessionTests(unittest.TestCase):
+    """A fake `claude` that answers each stream-json line with a result event, to test the open-session lifecycle."""
+    FAKE = (
+        "#!/usr/bin/env python3\nimport sys, json\n"
+        "n = 0\n"
+        "for line in sys.stdin:\n"
+        "    n += 1\n"
+        "    print(json.dumps({'type': 'result', 'result': 'reply %d to %s' % (n, json.loads(line)['message']['content']), 'session_id': 'x'}), flush=True)\n")
+
+    def setUp(self):
+        import stat
+        import tempfile
+        from pathlib import Path
+        from triage import live
+        self.live = live
+        self.dir = Path(tempfile.mkdtemp())
+        self.fake = self.dir / "claude"
+        self.fake.write_text(self.FAKE)
+        self.fake.chmod(self.fake.stat().st_mode | stat.S_IEXEC)
+        live.RECENT = self.dir / "sessions.json"
+        self.old = (live.SESSION_IDLE_SEC, live.MAX_OPEN_SESSIONS)
+
+    def tearDown(self):
+        self.live.close_all()
+        self.live.SESSION_IDLE_SEC, self.live.MAX_OPEN_SESSIONS = self.old
+
+    def job(self):
+        return {"events": [], "seq": 0, "queued": 0, "status": "running"}
+
+    def test_one_process_answers_several_messages(self):
+        s = self.live.ensure("sid1", [str(self.fake)], self.dir, "Issue #1: a", "o/r", "issue", 1)
+        a = self.live.turn(s, "hi", self.job(), [])
+        b = self.live.turn(s, "again", self.job(), [])
+        self.assertEqual(a[0]["result"], "reply 1 to hi")
+        self.assertEqual(b[0]["result"], "reply 2 to again")      # the same process remembered it was asked before
+        self.assertIs(self.live.get("sid1"), s)
+        snap = self.live.snapshot()
+        self.assertEqual([r["name"] for r in snap["open"]], ["Issue #1: a"])
+        self.assertEqual(snap["open"][0]["state"], "idle")
+
+    def test_idle_sessions_are_closed_and_listed_for_resuming(self):
+        self.live.SESSION_IDLE_SEC = 0
+        s = self.live.ensure("sid2", [str(self.fake)], self.dir, "PR #2: b", "o/r", "pr", 2)
+        self.live.turn(s, "hi", self.job(), [])
+        import time
+        s.last_used -= 5
+        with self.live._lock:
+            for x in list(self.live._open.values()):          # one pass of what the reaper does
+                if not x.busy and time.time() - x.last_used > self.live.SESSION_IDLE_SEC:
+                    self.live._drop(x, "idle")
+        self.assertIsNone(self.live.get("sid2"))
+        self.assertEqual([r["name"] for r in self.live.snapshot()["recent"]], ["PR #2: b"])
+
+    def test_the_least_recently_used_idle_session_makes_room(self):
+        self.live.MAX_OPEN_SESSIONS = 2
+        for i in (1, 2):
+            s = self.live.ensure(f"s{i}", [str(self.fake)], self.dir, f"Issue #{i}", "o/r", "issue", i)
+            self.live.turn(s, "x", self.job(), [])
+        self.live.ensure("s3", [str(self.fake)], self.dir, "Issue #3", "o/r", "issue", 3)
+        self.assertEqual(sorted(r["sid"] for r in self.live.snapshot()["open"]), ["s2", "s3"])
+
+    def test_a_process_that_died_is_reported_so_the_caller_can_reopen(self):
+        s = self.live.ensure("sid4", [str(self.fake)], self.dir, "Issue #4", "o/r", "issue", 4)
+        s.proc.kill()
+        s.proc.wait()
+        with self.assertRaises(self.live.Gone):
+            self.live.turn(s, "hi", self.job(), [])
+
 if __name__ == "__main__":
     unittest.main()

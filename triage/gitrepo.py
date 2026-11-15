@@ -190,6 +190,8 @@ def session_extra_dirs(repo, number, dest):
 def resume_in_terminal(repo, kind, number, ts=None, update=False):
     """Open `claude --resume` for an analysis's session in a new Terminal window."""
     dest, sid, _ = ensure_session_dir(repo, kind, number, ts)
+    from . import live
+    live.close(sid, "terminal")                 # the Terminal takes over the session; two processes must not share it
     if update:
         update_checkout(repo, kind, number, ts)
     os.utime(dest)  # marks it as in use, so the sweep leaves it alone for a while

@@ -104,3 +104,10 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 .btn.actb.run:disabled,.btn.actb.done:disabled,.btn.actb.fail:disabled{opacity:1}
 .btn.actb.done .i{color:var(--merge)}.btn.actb.fail .i{color:var(--bad)}
 @media(prefers-reduced-motion:reduce){.btn.actb{transition:none}}
+/* open Claude sessions in the sidebar */
+.gcount{margin-left:8px;background:var(--line2);border-radius:99px;padding:0 7px;font-size:11.5px;font-weight:600;color:var(--ink2);text-transform:none;letter-spacing:0}
+.lvrow{display:flex;align-items:center;gap:2px}.lvrow+.lvrow{margin-top:2px}
+.lvopen{flex:1;min-width:0;border:0;text-align:left;cursor:pointer}.lvopen:hover{background:var(--accentbg)}
+.lvn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lvt{color:var(--mute);font-size:12px;white-space:nowrap}
+.xs{width:22px;height:22px;border:0;border-radius:6px;background:none;color:var(--mute);display:grid;place-items:center;flex:none}.xs:hover{background:var(--badbg);color:var(--bad)}
+.lvsub{margin:8px 8px 3px;color:var(--mute);font-size:12px;font-weight:600}.lvfoot{margin:6px 8px 0;color:var(--mute);font-size:11.5px;line-height:1.4}

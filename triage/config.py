@@ -90,6 +90,11 @@ SWEEP_AGE_HOURS = env_int("TRIAGE_SWEEP_AGE_HOURS", 6)           # the backgroun
 # May this app approve the workflow runs GitHub holds for a first-time contributor's PR? Approving runs the author's code
 # in GitHub Actions. When false, no button, decision step or background pass approves workflows; you do it on GitHub.
 APPROVE_CI = env("TRIAGE_APPROVE_CI_WORKFLOWS", "true").strip().lower() in ("1", "true", "yes", "on")
+# A chat keeps its Claude process open for this long after the last reply, so the next message is instant. A background
+# job then closes it; the conversation can always be resumed later. The most sessions open at once: the least recently
+# used idle one is closed to make room.
+SESSION_IDLE_SEC = env_int("TRIAGE_SESSION_IDLE_SEC", 180)
+MAX_OPEN_SESSIONS = env_int("TRIAGE_MAX_OPEN_SESSIONS", 4)
 CI_POLL_MIN = env_int("TRIAGE_CI_POLL_MIN", 5)                    # how often reviewed PRs are checked for CI; 0 = never in the background
 SYNC_EVERY_MIN = env_int("TRIAGE_SYNC_EVERY_MIN", 30)            # background clone sync and sweep interval
 
