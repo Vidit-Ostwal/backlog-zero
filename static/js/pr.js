@@ -9,11 +9,23 @@ function reviewHTML(pr,g){
   return `<div class="assess"><b>Review:</b> ${esc(pr.summary)}${pr.tests?`\nTest fails on base: ${esc(pr.tests.fails_on_base)}. Passes on branch: ${esc(pr.tests.passes_on_branch)}.`:""} Analyze again for the full review.</div>`;
 }
 const tile=(title,pills,body)=>`<div class="ck"><div class="ckh"><span class="ckt">${title}</span><span class="ckp">${pills}</span></div><div class="ckb">${body}</div></div>`;
-function checksHTML(pr,g){
+// CI on the PR's current commit: green, failing, still running, or not run because the workflows wait for approval.
+const CI_T={success:["Green","ok","check"],failure:["Failing","bad","x"],pending:["Running","warn","alert"],waiting:["Waiting for approval","warn","alert"],none:["No checks","mute","minus"]};
+const ciBdg=c=>c?bdg(...(c.state==="success"?[`CI green, ${c.passed} passed`,"ok"]:c.state==="failure"?[`CI failing: ${c.failing.length}`,"bad"]:c.state==="waiting"?["CI waiting for approval","warn"]:c.state==="pending"?["CI running","warn"]:["No CI checks","mute"])):"";
+function ciTile(c){
+  if(!c)return"";const t=CI_T[c.state];
+  const list=(a,l)=>a.length?`<div style="margin-top:6px"><b>${l}</b></div><ul>${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+  const body=c.state==="success"?`All ${c.passed} check${c.passed===1?"":"s"} passed on <code>${esc(c.head.slice(0,9))}</code>.`
+    :c.state==="waiting"?`These workflows have not run. GitHub holds them until a maintainer approves them. Use <b>Approve and run workflows</b> above once you have read the changes, then check again.`
+    :c.state==="none"?"This commit has no checks.":`Checked on <code>${esc(c.head.slice(0,9))}</code>.`;
+  return tile("CI",bdg(t[0],t[1]),`${body}${list(c.failing,"Failing")}${list(c.pending,"Still running")}${c.state==="waiting"?list(c.waiting,"Waiting for approval"):""}<div style="margin-top:6px"><button class="btn sm" data-ci="${S.prView}">Check again</button></div>`);
+}
+function checksHTML(pr,g,ci){
   const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,own=pr.tests;
   const mt=MIN_T[m.verdict]||[m.verdict,"mute"],st=SOLVE_T[s.verdict]||[s.verdict,"mute"],su=SUFF_T[r.sufficient]||[r.sufficient,"mute"];
   const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
   return `<div class="cks">
+   ${ciTile(ci)}
    ${g?tile("Size gate",bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad"),`<b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}.<div class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.${pr.gate_downgraded?" The verdict was lowered because of this gate.":""}</div>`):""}
    ${pr.meaningful_change?tile("Meaningful change",bdg(...(MEAN_T[pr.meaningful_change.verdict]||[pr.meaningful_change.verdict,"mute"])),mdLite(pr.meaningful_change.note||"")):""}
    ${tile("Minimal change",bdg(...mt),`${m.note?mdLite(m.note):""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
@@ -69,8 +81,8 @@ function comparedHTML(p,r2){
   const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
 }
-// The same progress strip the issue has: size, minimal, fixes the issue, tests, verdict.
-function prStepper(pr,g){
+// The same progress strip the issue has: size, minimal, fixes the issue, tests, CI, verdict.
+function prStepper(pr,g,ci){
   if(!pr?.minimal)return"";
   const m=pr.minimal,s=pr.solves_issue,t=pr.issue_test,r=pr.test_review,nm=pr.meaningful_change?.verdict==="no";
   const cls=c=>c==="mute"?"":c,proves=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
@@ -79,8 +91,9 @@ function prStepper(pr,g){
    ["Minimal",nm?"bad":cls((MIN_T[m.verdict]||[0,"mute"])[1]),nm?"No meaningful change":({yes:"Yes",mostly:"Mostly",no:"No"})[m.verdict]||m.verdict,nm?"x":m.verdict==="yes"?"check":m.verdict==="no"?"x":"alert"],
    ["Fixes it",cls((SOLVE_T[s.verdict]||[0,"mute"])[1]),({yes:proves?"Yes, test proves it":"Yes",partially:"Partly",no:"No",unknown:"Unclear",not_applicable:"No linked issue"})[s.verdict]||s.verdict,s.verdict==="yes"?"check":s.verdict==="no"?"x":"alert"],
    ["Tests",cls((SUFF_T[r.sufficient]||[0,"mute"])[1]),({yes:"Enough",partial:"Partly enough",no:"Not enough",none_added:"None added"})[r.sufficient]||r.sufficient,r.sufficient==="yes"?"check":r.sufficient==="partial"?"alert":"x"],
+   ...(ci?[["CI",CI_T[ci.state][1]==="mute"?"":CI_T[ci.state][1],ci.state==="success"?"Green":ci.state==="failure"?`Failing: ${ci.failing.slice(0,2).join(", ")}`:ci.state==="pending"?"Running":ci.state==="waiting"?"Not run, needs approval":CI_T[ci.state][0],CI_T[ci.state][2]]]:[]),
    ["Verdict",VCLS[pr.verdict]||(pr.verdict==="merge"?"ok":"warn"),VT[pr.verdict],VI[pr.verdict]]];
-  return `<div class="prog p5">${steps.map(x=>`<div class="step ${x[1]}"><div class="sh"><span class="ic">${ic(x[3])}</span>${x[0]}</div><div class="sv">${esc(x[2])}</div></div>`).join("")}</div>`;
+  return `<div class="prog" style="--n:${steps.length}">${steps.map(x=>`<div class="step ${x[1]}"><div class="sh"><span class="ic">${ic(x[3])}</span>${x[0]}</div><div class="sv">${esc(x[2])}</div></div>`).join("")}</div>`;
 }
 function reviewsHTML(p){
   const hs=(S.hist["pr"+p.number]||[]).filter(x=>x.review_id);if(!hs.length)return"";
@@ -176,8 +189,8 @@ function prReviewHTML(it,p){
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${b?"":reviewsHTML(p)}</div>
-    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}${prStepper(pr,p.gate)}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${p.state==="OPEN"?ciBdg(S.ci[p.number]):""}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${b?"":reviewsHTML(p)}</div>
+    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}${prStepper(pr,p.gate,S.ci[p.number])}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
@@ -185,7 +198,7 @@ function prReviewHTML(it,p){
     <p style="margin-top:6px">${mdLite(pr.summary)}</p>
     ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
   ${labelsHTML("pr",p.number,pr,[])}
-  ${checksHTML(pr,p.gate)}
+  ${checksHTML(pr,p.gate,S.ci[p.number])}
   ${feedbackHTML(p)}
   ${pr.review_comment?det("rc"+p.number,"Drafted review comment",`<p>${esc(pr.review_comment)}</p>`,false):""}
   ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}

@@ -28,10 +28,13 @@ async function closeIssue(it,R){
     const i=S.items.indexOf(it);if(i>=0){S.items.splice(i,1);S.total=Math.max(0,S.total-1);renderList();S.sel=-1;if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}
   }catch(e){toast(e.message)}
 }
+// A line for the confirmation windows when CI is not green. It warns; it does not block.
+function ciWarn(n){const c=S.ci[n];if(!c||c.state==="success"||c.state==="none")return"";
+  return "\n\nHeads up: "+(c.state==="failure"?`CI is failing (${c.failing.slice(0,3).join(", ")}).`:c.state==="waiting"?"CI has not run yet because its workflows wait for your approval.":"CI is still running.");}
 async function postReview(n,action){
   const pr=S.reports["pr"+n]?.report;if(!pr)return;
   const L={approve:["Approve","Approve PR #"+n],request_changes:["Request changes","Request changes on PR #"+n]}[action];
-  const r=await actionModal({title:L[1],intro:`This posts a GitHub review on PR #${n} as ${S.user||"you"}. It can't be undone from here. Edit the text first if you like.`,
+  const r=await actionModal({title:L[1],intro:`This posts a GitHub review on PR #${n} as ${S.user||"you"}. It can't be undone from here. Edit the text first if you like.${action==="approve"?ciWarn(n):""}`,
     label:"Review comment",optional:action==="approve",text:pr.review_comment||"",confirm:L[0]});
   if(!r)return;
   try{await post("/api/github/review",{repo:repo(),number:n,action,body:r.text});pollEvents();await loadActions();renderDetail()}
@@ -51,7 +54,7 @@ async function approveWorkflows(n){
     intro:`This lets GitHub run ${w.runs.length} workflow run${w.runs.length>1?"s":""} (${names.join(", ")}) on commit ${w.head.slice(0,9)} as ${S.user||"you"}. The PR author's code will execute in CI, so approve only after you have looked at the changes.${warns.length?"\n\nHeads up: "+warns.join(" "):""}`});
   if(!r)return;
   try{const d=await post("/api/github/approve-workflows",{repo:repo(),number:n,head:w.head});
-    pollEvents();await loadActions();await loadWorkflows(S.items[S.sel])}
+    pollEvents();await loadActions();await loadWorkflows(S.items[S.sel]);loadCI(n)}
   catch(e){toast(e.message)}
 }
 async function closePr(n){
@@ -97,6 +100,10 @@ async function loadPrStates(){   // review decision and "behind main" badges arr
   S.items.forEach(i=>i.related.forEach(p=>{const x=d[p.number];if(x){p.decision=x.decision;p.merge_state=x.merge_state}}));
   if(S.sel>=0)renderDetail();
 }
+async function loadCI(n){
+  S.ci[n]=await api(`/api/pr-ci?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
+  if(S.prView===n)renderDetail();return S.ci[n];
+}
 async function loadBranch(n){
   S.branch[n]=await api(`/api/pr-branch?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
   if(S.prView===n)renderDetail();return S.branch[n];
@@ -110,12 +117,12 @@ async function updateAndApprove(method,n){
   const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n],pr=S.reports["pr"+n]?.report;if(!p||!bi||!pr)return;
   const rb=method==="rebase";
   const r=await actionModal({title:`${rb?"Rebase on":"Update with"} ${bi.base} and approve PR #${n}`,confirm:rb?"Rebase and approve":"Update and approve",label:"Approval comment",optional:true,text:pr.review_comment||"",
-    intro:`Two steps, as ${S.user||"you"}:\n1. ${rb?`Rebase the branch on ${bi.base}. This rewrites the author's commits with a force push, so their local copy must be reset.`:`Merge ${bi.base} into the branch. This adds one merge commit that the author has to pull.`}${bi.fork?" The PR comes from a fork and the author allowed maintainers to edit it.":""}\n2. Approve the PR once GitHub has finished.\n\nThe branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind and is at ${bi.head.slice(0,9)} now. If the update fails, nothing is approved.`});
+    intro:`Two steps, as ${S.user||"you"}:\n1. ${rb?`Rebase the branch on ${bi.base}. This rewrites the author's commits with a force push, so their local copy must be reset.`:`Merge ${bi.base} into the branch. This adds one merge commit that the author has to pull.`}${bi.fork?" The PR comes from a fork and the author allowed maintainers to edit it.":""}\n2. Approve the PR once GitHub has finished.\n\nThe branch is ${bi.behind} commit${bi.behind===1?"":"s"} behind and is at ${bi.head.slice(0,9)} now. If the update fails, nothing is approved.${ciWarn(n)}`});
   if(!r)return;
   try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();
     let moved=false;
     for(let i=0;i<12&&!moved;i++){await sleep(2500);const nb=await loadBranch(n);moved=!!nb&&nb.head!==bi.head}
-    await refreshRelated(it);
+    await refreshRelated(it);loadCI(n);
     if(!moved){toast("GitHub is still updating the branch, so the approval was not sent. Approve once it finishes.");return}
     await post("/api/github/review",{repo:repo(),number:n,action:"approve",body:r.text});pollEvents();await loadActions();renderDetail();toast("Branch updated and PR approved")
   }catch(e){toast(e.message)}
@@ -131,6 +138,6 @@ async function updateBranch(method,n){
       +`\n\nIt is at commit ${bi.head.slice(0,9)} now. Earlier reviews and CI results will be out of date afterwards.`});
   if(!r)return;
   try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();loadActions();
-    for(let i=0;i<10;i++){await sleep(2500);const nb=await loadBranch(n);if(nb&&nb.head!==bi.head){await refreshRelated(it);break}}   // GitHub updates in the background
+    for(let i=0;i<10;i++){await sleep(2500);const nb=await loadBranch(n);if(nb&&nb.head!==bi.head){await refreshRelated(it);loadCI(n);break}}   // GitHub updates in the background
   }catch(e){toast(e.message)}
 }

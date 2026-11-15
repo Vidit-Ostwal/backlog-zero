@@ -117,6 +117,19 @@ class ReviewIdTests(unittest.TestCase):
         self.assertEqual([r["review_no"] for r in rows][1:], [3, 2, 1])
 
 
+class CiSummaryTests(unittest.TestCase):
+    def test_states(self):
+        from triage.github_read import ci_summary
+        run = lambda n, st, c=None: {"__typename": "CheckRun", "name": n, "status": st, "conclusion": c}  # noqa: E731
+        self.assertEqual(ci_summary([])["state"], "none")
+        self.assertEqual(ci_summary([run("a", "COMPLETED", "SUCCESS"), run("b", "COMPLETED", "SKIPPED")])["state"], "success")
+        bad = ci_summary([run("a", "COMPLETED", "SUCCESS"), run("t", "COMPLETED", "FAILURE"), run("p", "IN_PROGRESS")])
+        self.assertEqual((bad["state"], bad["failing"], bad["pending"]), ("failure", ["t"], ["p"]))
+        self.assertEqual(ci_summary([run("a", "COMPLETED", "SUCCESS"), run("w", "COMPLETED", "ACTION_REQUIRED")])["state"], "waiting")
+        self.assertEqual(ci_summary([run("a", "COMPLETED", "SUCCESS"), run("p", "QUEUED")])["state"], "pending")
+        self.assertEqual(ci_summary([{"__typename": "StatusContext", "context": "ci", "state": "ERROR"}])["state"], "failure")
+
+
 class StaticTests(unittest.TestCase):
     def test_index_only_references_files_that_exist(self):
         html = (ROOT / "static" / "index.html").read_text()

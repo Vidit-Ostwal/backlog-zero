@@ -266,6 +266,42 @@ def pending_workflows(repo, number):
     return {"head": info["headRefOid"], "state": info["state"], "runs": json.loads(out or "[]")}
 
 
+_FAIL = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ERROR"}
+_OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+
+
+def ci_summary(rollup):
+    """Fold a PR's status-check rollup (check runs and commit statuses) into one state and the names behind it."""
+    failing, pending, waiting, passed = [], [], [], 0
+    for c in rollup or []:
+        if c.get("__typename") == "StatusContext":
+            name, status, concl = c.get("context") or "status", "COMPLETED", c.get("state")
+            if concl in ("PENDING", "EXPECTED"):
+                status = "IN_PROGRESS"
+        else:
+            name, status, concl = c.get("name") or "check", c.get("status"), c.get("conclusion")
+        if status != "COMPLETED":
+            pending.append(name)
+        elif concl == "ACTION_REQUIRED":
+            waiting.append(name)
+        elif concl in _FAIL:
+            failing.append(name)
+        elif concl in _OK:
+            passed += 1
+    state = "failure" if failing else "waiting" if waiting else "pending" if pending else "success" if passed else "none"
+    return {"state": state, "passed": passed, "failing": sorted(set(failing)), "pending": sorted(set(pending)),
+            "waiting": sorted(set(waiting)), "total": passed + len(failing) + len(pending) + len(waiting)}
+
+
+def pr_ci(repo, number):
+    """Is CI green on the PR's current commit? (Runs that still wait for a maintainer's approval are added by the app.)"""
+    info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "headRefOid,statusCheckRollup"], timeout=60).stdout)
+    # Runs of a first-time contributor wait for approval and do not show up in the rollup, so a green rollup alone can mislead.
+    held = [{"__typename": "CheckRun", "name": r["name"], "status": "COMPLETED", "conclusion": "ACTION_REQUIRED"}
+            for r in pending_workflows(repo, number)["runs"]]
+    return {"head": info["headRefOid"], **ci_summary((info.get("statusCheckRollup") or []) + held)}
+
+
 def pr_since(repo, number, since):
     """The PR's own commits pushed after the commit that was reviewed (merges of the base branch are flagged)."""
     if not re.match(r"^[0-9a-f]{7,40}$", since):

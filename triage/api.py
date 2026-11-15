@@ -10,7 +10,7 @@ from .analysis import analyze, chat_run, refresh_report
 from .config import (APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
-from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
+from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_ci, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, review_pr, update_pr_branch
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
@@ -109,6 +109,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/pr-since":
                 repo, kind, q = self.params()
                 self.send_json(pr_since(repo, int(q["number"]), q.get("since", "")))
+            elif path == "/api/pr-ci":
+                repo, kind, q = self.params()
+                self.send_json(pr_ci(repo, int(q["number"])))
             elif path == "/api/workflows":
                 repo, kind, q = self.params()
                 self.send_json(pending_workflows(repo, int(q["number"])))
