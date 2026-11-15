@@ -3,6 +3,19 @@
 const KI={step:"dot",note:"comment",run:"term",read:"file",search:"search",write:"edit",result:"check",error:"alert",tool:"dot"};
 const fm=s=>`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
 const evRow=e=>`<li class="fe ${e.kind}"><span class="fi">${ic(KI[e.kind]||"dot",14)}</span><span class="ft">${esc(e.text)}</span><span class="tm">${fm(e.t)}</span></li>`;
+// The feed as phases: each "step" is a heading, and what Claude did in it (reads, searches, commands, notes) sits indented below.
+// The newest phase is open while the session runs; older ones fold to a count. A hand-toggled phase stays as you left it.
+function feedHTML(events,key,live,run){
+  const groups=[];let g=null;
+  events.forEach(e=>{if(e.kind==="step"||!g){g={head:e.kind==="step"?e:null,items:[]};groups.push(g)}if(e.kind!=="step")g.items.push(e)});
+  if(!groups.length)return"";
+  return groups.map((x,i)=>{
+    const last=i===groups.length-1,spin=live&&run&&last,id=key+":"+(x.head?x.head.i:"0"),h=x.head;
+    const icon=spin?'<span class="spin"></span>':ic(h?"check":"dot",14),text=h?esc(h.text):"Starting",tm=h?`<span class="tm">${fm(h.t)}</span>`:"<span></span>";
+    if(!x.items.length)return `<li class="fg"><div class="fe step ${spin?"now":""}"><span class="fi">${icon}</span><span class="ft">${text}</span><span class="gc"></span>${tm}</div></li>`;
+    const open=S.fopen[id]??(live&&last);
+    return `<li class="fg"><details ${open?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary class="fe step ${spin?"now":""}"><span class="fi">${icon}</span><span class="ft">${text}</span><span class="gc">${x.items.length} action${x.items.length===1?"":"s"}</span>${tm}</summary><ol class="fkids">${x.items.map(evRow).join("")}</ol></details></li>`}).join("");
+}
 function liveEl(kk){const m=kk.match(/__(issue|pr)(\d+)(__chat)?$/);if(m[3])return $("#chat-live-"+m[1]+m[2]);return m[1]==="issue"?$("#live"):$("#live-pr"+m[2])}
 async function pollLive(kk){
   const L=S.live[kk]||(S.live[kk]={events:[],last:0});
@@ -22,7 +35,7 @@ function drawLive(kk){
   const acts=L.events.filter(e=>["run","read","search","write"].includes(e.kind)).length;
   const old=el.querySelector(".feed"),stick=!old||old.scrollHeight-old.scrollTop-old.clientHeight<40;
   el.innerHTML=`<div class="live ${run?"":"failed"}"><div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(L.phase||j.phase||"Working"):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>
-   <ol class="feed">${L.events.slice(-80).map(evRow).join("")||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">Waiting for the first step</span><span></span></li>'}</ol></div>`;
+   <ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">Waiting for the first step</span><span></span></li>'}</ol></div>`;
   const f=el.querySelector(".feed");if(f&&stick)f.scrollTop=f.scrollHeight;
 }
 
@@ -103,7 +116,7 @@ function analysisHTML(it,R,r,b){
   ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${VT[v]}</span>`:""})()}</p>`).join(""),true):""}
   ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
   ${R.reply_draft?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
-  ${lg.length?det("log",`Session log (${lg.length} steps)`,`<ol class="feed" style="margin:-12px -16px;border-radius:0 0 12px 12px">${lg.map(evRow).join("")}</ol>`,false):""}
+  ${lg.length?det("log",`Session log (${lg.length} steps)`,`<ol class="feed" style="margin:-12px -16px;border-radius:0 0 12px 12px">${feedHTML(lg,"log"+it.number,false,false)}</ol>`,false):""}
   ${histHTML(it,r)}${costHTML(m)}`;
 }
 function legacyHTML(it,R,r){

@@ -178,3 +178,12 @@ details.rvc{margin-top:8px}details.rvc summary{cursor:pointer;color:var(--accent
 .oldban{position:relative}.oldban:has(>.xbtn){padding-right:40px}
 .xbtn{position:absolute;top:8px;right:8px;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:inherit;display:grid;place-items:center;opacity:.7}
 .xbtn:hover{opacity:1;background:rgba(0,0,0,.08)}
+/* the session feed, grouped by phase */
+.fg{list-style:none}.fg>details>summary{list-style:none;cursor:pointer}.fg>details>summary::-webkit-details-marker{display:none}
+.fe.step{grid-template-columns:20px minmax(0,1fr) auto 44px;padding-top:6px;padding-bottom:6px;align-items:center}
+.fg>details>summary:hover{background:var(--line2)}
+.fe.step .gc{color:var(--mute);font-size:12px;font-weight:400}.fe.step.now .ft{color:var(--accent)}
+.fe.step .fi{color:var(--merge)}.fe.step.now .fi{color:var(--accent)}
+.fkids{list-style:none;margin:0 0 4px 23px;padding:2px 0 2px 0;border-left:1px solid var(--line)}
+.fkids .fe{padding-left:12px;grid-template-columns:20px minmax(0,1fr) 44px}
+.fg>details:not([open])>summary .gc::after{content:" \25B8"}.fg>details[open]>summary .gc::after{content:" \25BE"}
