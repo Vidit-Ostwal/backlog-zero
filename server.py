@@ -235,7 +235,7 @@ def auth_status():
 
 
 PAGE_SIZE = 25
-PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid reviewDecision author{login} "
+PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid reviewDecision mergeStateStatus author{login} "
        "commits(last:1){nodes{commit{oid messageHeadline committedDate author{name}}}} "
        "files(first:100){totalCount nodes{path additions deletions}}}")
 ISSUE_RELATED = ("related:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT],first:20){nodes{__typename "
@@ -260,7 +260,7 @@ def parse_related(node, repo):
         seen.add(pr["number"])
         rep = load_report(key_for(repo, "pr", pr["number"]))
         out.append({"number": pr["number"], "title": pr["title"], "url": pr["url"], "state": pr["state"],
-                    "isDraft": pr["isDraft"], "updatedAt": pr["updatedAt"], "relation": rel, "head": pr.get("headRefOid"), "decision": pr.get("reviewDecision"),
+                    "isDraft": pr["isDraft"], "updatedAt": pr["updatedAt"], "relation": rel, "head": pr.get("headRefOid"), "decision": pr.get("reviewDecision"), "merge_state": pr.get("mergeStateStatus"),
                     "latest": next(({"sha": c["commit"]["oid"][:9], "subject": c["commit"]["messageHeadline"],
                                      "date": c["commit"]["committedDate"], "author": (c["commit"].get("author") or {}).get("name")}
                                     for c in (pr.get("commits") or {}).get("nodes") or []), None),
@@ -878,8 +878,10 @@ def audit(entry):
     isissue = entry.get("kind") == "issue"
     ok_text = {"close": f"Closed issue #{n} as {str(entry.get('reason', '')).replace('_', ' ')}", "approve": f"Approved PR #{n}",
                "comment": f"Commented on PR #{n}", "request_changes": f"Requested changes on PR #{n}",
-               "approve_workflows": f"Approved {len(entry.get('runs') or [])} workflow runs for PR #{n}"}.get(a, f"{a} on #{n}")
-    err_text = {"close": f"Could not close issue #{n}", "approve_workflows": f"Could not approve the workflows of PR #{n}"}.get(
+               "approve_workflows": f"Approved {len(entry.get('runs') or [])} workflow runs for PR #{n}",
+               "update_branch": f"Updated the branch of PR #{n} ({'rebased on' if entry.get('method') == 'rebase' else 'merged'} {entry.get('base', 'main')})"}.get(a, f"{a} on #{n}")
+    err_text = {"close": f"Could not close issue #{n}", "approve_workflows": f"Could not approve the workflows of PR #{n}",
+                "update_branch": f"Could not update the branch of PR #{n}"}.get(
         a, f"Could not post the review on PR #{n}")
     notify("action", ok_text if ok else err_text, (entry.get("body") or "")[:140] if ok else entry.get("error", ""),
            "ok" if ok else "error", repo=repo, issue=n if isissue else None, pr=None if isissue else n)
@@ -994,6 +996,46 @@ def enforce_feedback(report, fb, job):
         if report.get("review_action") == "approve":
             report["review_action"] = "comment"
         log(job, "step", "Verdict lowered from merge to needs_human: changes requested by a reviewer are still open")
+
+
+def pr_branch_info(repo, number):
+    d = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json",
+                        "mergeStateStatus,mergeable,maintainerCanModify,isCrossRepository,baseRefName,headRefOid,state"], timeout=60).stdout)
+    behind = None
+    p = run(["gh", "api", f"repos/{repo}/compare/{d['baseRefName']}...{d['headRefOid']}", "--jq", ".behind_by"], check=False, timeout=60)
+    try:
+        behind = int(p.stdout.strip())
+    except ValueError:
+        pass
+    return {"state": d["state"], "merge_state": d["mergeStateStatus"], "mergeable": d["mergeable"], "base": d["baseRefName"],
+            "head": d["headRefOid"], "behind": behind, "fork": d["isCrossRepository"],
+            "can_modify": bool(d["maintainerCanModify"]) or not d["isCrossRepository"]}
+
+
+def update_pr_branch(repo, number, method, expected_head):
+    """Bring a PR's branch up to date with its base branch, through GitHub's update-branch API."""
+    if method not in ("merge", "rebase"):
+        raise ValueError("Pick merge or rebase.")
+    info = pr_branch_info(repo, number)
+    if info["state"] != "OPEN":
+        raise ValueError("The PR is not open.")
+    if not expected_head or info["head"] != expected_head:
+        raise ValueError("The PR has new commits since you looked at it. Reload and review them first.")
+    if not info["can_modify"]:
+        raise ValueError("The author did not allow maintainers to edit this branch.")
+    if info["merge_state"] == "DIRTY" or info["mergeable"] == "CONFLICTING":
+        raise ValueError(f"The branch has merge conflicts with {info['base']}, so GitHub cannot update it. The author has to resolve them.")
+    if info["behind"] == 0:
+        raise ValueError(f"The branch is already up to date with {info['base']}.")
+    entry = {"repo": repo, "kind": "pr", "number": number, "action": "update_branch", "method": method, "base": info["base"],
+             "head": info["head"][:9], "user": github_user()}
+    try:
+        run(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{number}/update-branch", "-f", f"update_method={method}",
+             "-f", f"expected_head_sha={info['head']}"], timeout=60)
+    except Exception as e:  # noqa: BLE001
+        audit({**entry, "ok": False, "error": str(e)[:300]})
+        raise
+    audit({**entry, "ok": True})
 
 
 def pending_workflows(repo, number):
@@ -1557,6 +1599,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/events":
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 self.send_json(events_list(int(q.get("after", 0)), min(int(q.get("limit", 50)), 200)))
+            elif path == "/api/pr-branch":
+                repo, kind, q = self.params()
+                self.send_json(pr_branch_info(repo, int(q["number"])))
+            elif path == "/api/issue-related":
+                repo, kind, q = self.params()
+                self.send_json(related_for_issue(repo, int(q["number"])))
             elif path == "/api/pr-feedback":
                 repo, kind, q = self.params()
                 self.send_json(pr_feedback(repo, int(q["number"])))
@@ -1631,6 +1679,17 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     threading.Thread(target=refresh_report, args=(repo, kind, number, str(b.get("ts") or "")), daemon=True).start()
                 return self.send_json({"status": "queued"})
+            if route == "/api/github/update-branch":
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                try:
+                    update_pr_branch(b["repo"], int(b["number"]), str(b.get("method", "")), str(b.get("head") or ""))
+                    return self.send_json({"ok": True})
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
             if route == "/api/github/approve-workflows":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if not REPO_RE.match(b.get("repo", "")) or int(b.get("number", 0)) <= 0:

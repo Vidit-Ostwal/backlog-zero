@@ -430,7 +430,7 @@ const VIEWS=[
  {id:"bugs",label:"Bugs",icon:"bug",q:"label:bug",sort:"created"},
  {id:"stale",label:"Quiet for 60+ days",icon:"flame",q:()=>"updated:<"+day(60),sort:"stale"},
  {id:"hot",label:"Most discussed",icon:"comment",sort:"comments"}];
-const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},loading:false,seq:0,view:VIEWS[0]};
+const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},branch:{},loading:false,seq:0,view:VIEWS[0]};
 const repo=()=>$("#repo").value.trim();
 const jk=(kind,n)=>`${repo().replace("/","__")}__${kind}${n}`;
 const busy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)]?.status);
@@ -607,7 +607,7 @@ async function refreshReport(kind,n){
 function nextStep(kind,n,i){
   const it=S.items[S.sel],R=kind==="issue"?S.reports["issue"+n+(S.viewTs[n]?"@"+S.viewTs[n]:"")]?.report:S.reports["pr"+n]?.report,x=R?.next_steps?.[i];
   if(!x||!it)return;
-  if(x.kind==="review_pr"&&x.target&&kind==="issue"){S.tab="prs";S.prView=x.target;loadFeedback(x.target);analyze("pr",x.target,it.number);return}   // reviewed in the issue's own session
+  if(x.kind==="review_pr"&&x.target&&kind==="issue"){S.tab="prs";S.prView=x.target;loadFeedback(x.target);loadBranch(x.target);analyze("pr",x.target,it.number);return}   // reviewed in the issue's own session
   if(x.kind==="close"&&kind==="issue"){closeIssue(it,R);return}
   if(x.kind==="post_review"&&kind==="pr"){document.querySelector(`[data-rv="${R.review_action}"][data-p="${n}"]`)?.scrollIntoView({block:"center"});toast("Use the review buttons on this card");return}
   sendChat(kind,n,x.message);
@@ -782,6 +782,11 @@ function checksHTML(pr,g){
 const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
 const DEC={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],REVIEW_REQUIRED:["Review required","warn"]};
 const FBS={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],COMMENTED:["Commented","mute"],DISMISSED:["Dismissed","mute"]};
+const mergeBdg=p=>p.merge_state==="BEHIND"?bdg("Behind "+(S.branch[p.number]?.base||"main"),"warn"):p.merge_state==="DIRTY"?bdg("Has conflicts","bad"):"";
+function branchBdg(p){const b=S.branch[p.number];if(!b)return mergeBdg(p);
+  if(b.merge_state==="DIRTY"||b.mergeable==="CONFLICTING")return bdg(`Conflicts with ${b.base}`,"bad");
+  if(b.behind>0)return bdg(`Behind ${b.base} by ${b.behind} commit${b.behind===1?"":"s"}`,"warn");
+  if(b.behind===0)return bdg(`Up to date with ${b.base}`,"ok");return ""}
 const decBdg=d=>d&&DEC[d]?bdg(...DEC[d]):"";
 async function loadFeedback(n){
   S.fb[n]=await api(`/api/pr-feedback?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
@@ -834,7 +839,7 @@ function wfBanner(p){
   const names=[...new Set(w.runs.map(r=>r.name))];
   return `<div class="wf"><span><b>${w.runs.length} workflow run${w.runs.length>1?"s are":" is"} waiting for approval.</b> ${esc(names.join(", "))}</span><button class="btn sm" data-wf="${p.number}" title="Let GitHub run this PR's CI">Approve and run workflows</button></div>`;
 }
-const ACT={approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
+const ACT={update_branch:"updated the branch of",approve_workflows:"approved the workflows of",approve:"approved",comment:"commented on",request_changes:"requested changes on",close:"closed"};
 const lastAction=(kind,n)=>[...S.actions].reverse().find(a=>a.kind===kind&&a.number===n);
 function reviewBtns(p,pr){
   const rec=pr.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
@@ -851,7 +856,7 @@ function prRow(p){
     <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span><span>${relOf(p)}</span><span>Updated ${ago(p.updatedAt)} ago</span></div>
-      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
@@ -860,11 +865,14 @@ function prReviewHTML(it,p){
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
   const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button><button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"Review in new session"}</button>`):"";
   const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
+  const bi=S.branch[p.number],okUpd=open&&bi&&bi.can_modify&&bi.behind>0&&bi.merge_state!=="DIRTY"&&bi.mergeable!=="CONFLICTING";
+  const why=!bi?"Checking the branch":!bi.can_modify?"The author did not allow maintainers to edit this branch":(bi.merge_state==="DIRTY"||bi.mergeable==="CONFLICTING")?`The branch has conflicts with ${bi.base}`:!bi.behind?`Already up to date with ${bi.base}`:"";
+  const upd=open?`<button class="btn" data-upd="merge:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Merge ${bi.base} into this branch. Adds one merge commit.`:why)}">Update with ${esc(bi?.base||"main")}</button><button class="btn" data-upd="rebase:${p.number}" ${okUpd?"":"disabled"} title="${esc(okUpd?`Rebase this branch on ${bi.base}. Rewrites the author's commits.`:why)}">Rebase on ${esc(bi?.base||"main")}</button>`:"";
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
-    <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
+    <div class="bar">${acts}${term}${upd}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
   if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
@@ -1062,7 +1070,7 @@ function openNote(e){
   if(x<0&&e.pr)x=S.items.findIndex(i=>i.related.some(p=>p.number===e.pr));
   if(x<0)return web();               // not on this page: open it on GitHub
   select(x,true);
-  if(e.pr&&S.items[x].related.some(p=>p.number===e.pr)){S.tab="prs";S.prView=e.pr;loadChat("pr",e.pr);loadFeedback(e.pr)}
+  if(e.pr&&S.items[x].related.some(p=>p.number===e.pr)){S.tab="prs";S.prView=e.pr;loadChat("pr",e.pr);loadFeedback(e.pr);loadBranch(e.pr)}
   else S.tab=e.type==="chat"?"chat":"analysis";
   renderDetail();
 }
@@ -1084,6 +1092,31 @@ $("#bell").onclick=e=>{e.stopPropagation();const p=$("#npanel");
 $("#npanel").onclick=e=>{e.stopPropagation();const b=e.target.closest("[data-nid]");if(b){const ev=S.notes.find(x=>x.id===+b.dataset.nid);if(ev)openNote(ev)}};
 $("#nclear").onclick=()=>{S.clearId=S.noteMax;saveNotes();drawNotes();drawBell()};
 document.addEventListener("click",()=>$("#npanel").classList.remove("on"));
+
+/* ----- update a PR's branch with its base branch ----- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function loadBranch(n){
+  S.branch[n]=await api(`/api/pr-branch?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
+  if(S.prView===n)renderDetail();return S.branch[n];
+}
+async function refreshRelated(it){
+  const r=await api(`/api/issue-related?repo=${encodeURIComponent(repo())}&kind=issue&number=${it.number}`).catch(()=>null);
+  if(r){it.related=r;if(S.items[S.sel]===it){renderDetail();loadSince(it)}}
+}
+async function updateBranch(method,n){
+  const it=S.items[S.sel],p=it?.related.find(x=>x.number===n),bi=S.branch[n];if(!p||!bi)return;
+  const rb=method==="rebase",plural=bi.behind===1?"":"s";
+  const r=await actionModal({title:`${rb?"Rebase":"Update"} PR #${n} ${rb?"on":"with"} ${bi.base}`,noText:true,confirm:rb?"Rebase the branch":"Update the branch",
+    intro:`This changes the author's branch on GitHub as ${S.user||"you"}. It is ${bi.behind} commit${plural} behind ${bi.base}.\n\n`
+      +(rb?`Rebase rewrites the author's commits with a force push. Their commit ids change, so their local copy must be reset. GitHub refuses it if there are conflicts.`
+           :`Update adds one merge commit from ${bi.base} to the branch. The author has to pull it before pushing more.`)
+      +(bi.fork?"\n\nThis PR comes from a fork, and the author allowed maintainers to edit it.":"")
+      +`\n\nIt is at commit ${bi.head.slice(0,9)} now. Earlier reviews and CI results will be out of date afterwards.`});
+  if(!r)return;
+  try{await post("/api/github/update-branch",{repo:repo(),number:n,method,head:bi.head});pollEvents();loadActions();
+    for(let i=0;i<10;i++){await sleep(2500);const nb=await loadBranch(n);if(nb&&nb.head!==bi.head){await refreshRelated(it);break}}   // GitHub updates in the background
+  }catch(e){toast(e.message)}
+}
 
 /* ----- local storage ----- */
 const gb=b=>b>=1e9?(b/1e9).toFixed(1)+" GB":Math.round(b/1e6)+" MB";
@@ -1147,15 +1180,16 @@ $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme|
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback]");if(!t)return;
+  const t=e.target.closest("[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
   else if(d.send){const [k,n]=sp(d.send);sendChat(k,n,$("#ci-"+k+n)?.value)}
   else if(d.sugg){const [k,n]=sp(d.sugg);sendChat(k,n,d.text)}
   else if(d.chatUpdate){const [k,n]=sp(d.chatUpdate);refreshReport(k,n)}
   else if(d.chatTerm){const [k,n]=sp(d.chatTerm);resumeChat(k,n,k==="issue"?S.viewTs[n]:"")}
-  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
+  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);loadBranch(+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
   else if(d.prback){S.prView=null;renderDetail()}
+  else if(d.upd){const a=d.upd.split(":");updateBranch(a[0],+a[1])}
   else if(d.chatToggle){const [k,n]=sp(d.chatToggle);S.chatOpen[k+n]=!S.chatOpen[k+n];if(S.chatOpen[k+n])loadChat(k,n);renderDetail()}
 });
 $("#detail").addEventListener("input",e=>{const t=e.target;if(t.matches("textarea[id^=ci-]"))S.draft[t.id.slice(3)]=t.value});
