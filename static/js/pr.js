@@ -131,18 +131,18 @@ const stOf=p=>p.isDraft&&p.state==="OPEN"?"draft":p.state.toLowerCase();
 const stLabel=st=>st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1);
 const relOf=p=>p.relation==="fixes"?"Says it fixes this issue":p.relation==="linked"?"Linked to this issue":"Mentions this issue";
 function prRow(p){
-  const st=stOf(p),b=busy("pr",p.number),r2=S.reports["pr"+p.number],pr=r2?.report,v=pr?.verdict||p.verdict,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";
+  const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,v=b?null:pr?.verdict||p.verdict,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";
   const w=S.wf[p.number],nwf=w&&w.runs&&w.runs.length&&p.state==="OPEN"?w.runs.length:0;
   return `<div class="prwrap"><div class="prrow" data-openpr="${p.number}" tabindex="0" role="button" aria-label="Open the review of PR ${p.number}">
     <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span><span>${relOf(p)}</span><span>Updated ${ago(p.updatedAt)} ago</span></div>
-      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:b?"":'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
 function prReviewHTML(it,p){
-  const st=stOf(p),b=busy("pr",p.number),r2=S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";
+  const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
   const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button><button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"Review in new session"}</button>`):"";
   const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
@@ -153,7 +153,7 @@ function prReviewHTML(it,p){
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${reviewsHTML(p)}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${branchBdg(p)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}${comparedHTML(p,r2)}${b?"":reviewsHTML(p)}</div>
     <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${sinceHTML(p,r2)}${wfBanner(p)}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
