@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Backlog Zero">
-  <rect width="64" height="64" rx="15" fill="#2B59FF"/>
-  <ellipse cx="30" cy="33" rx="12.5" ry="18" fill="none" stroke="#fff" stroke-width="6.5"/>
-  <path d="M22.5 34.5l7 7L51 16" fill="none" stroke="#7CF5B4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="31" fill="#1B2D52"/>
+  <circle cx="32" cy="32" r="24.5" fill="none" stroke="#E9EDF5" stroke-width="2.5"/>
+  <path d="M20.5 33.5l8.2 8.2L44.5 23.5" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
