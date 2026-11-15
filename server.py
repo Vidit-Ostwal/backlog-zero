@@ -50,7 +50,7 @@ PR_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["summary", "root_cause", "reproduced", "repro_details", "tests", "changes", "impact",
                  "risks", "verdict", "verdict_reason", "confidence", "route_to", "minimal", "solves_issue", "issue_test",
-                 "test_review", "review_action", "review_comment", "next_steps"],
+                 "test_review", "review_action", "review_comment", "next_steps", "prior_feedback"],
     "properties": {
         "summary": _t("Max 2 sentences: what the PR does"),
         "root_cause": _t("Max 2 sentences: the root cause the PR addresses"),
@@ -67,6 +67,10 @@ PR_SCHEMA = {
         "confidence": {"enum": ["low", "medium", "high"]},
         "route_to": _t("Area / person best placed to review"),
         "next_steps": NEXT_STEPS,
+        "prior_feedback": {"type": "object", "additionalProperties": False, "required": ["summary", "unaddressed"],
+                           "properties": {"summary": _t("Max 2 sentences on what reviewers already said, or empty if nothing"),
+                                          "unaddressed": {"type": "array", "maxItems": 4,
+                                                          "items": _t("An open point that the current code does not address yet")}}},
         "review_action": {"enum": ["approve", "comment", "request_changes"]},
         "review_comment": _t("The GitHub review comment to post to the author, markdown, max 8 lines"),
         "minimal": {"type": "object", "additionalProperties": False, "required": ["verdict", "note", "unrelated_changes"],
@@ -231,7 +235,7 @@ def auth_status():
 
 
 PAGE_SIZE = 25
-PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid author{login} "
+PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid reviewDecision author{login} "
        "commits(last:1){nodes{commit{oid messageHeadline committedDate author{name}}}} "
        "files(first:100){totalCount nodes{path additions deletions}}}")
 ISSUE_RELATED = ("related:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT],first:20){nodes{__typename "
@@ -256,7 +260,7 @@ def parse_related(node, repo):
         seen.add(pr["number"])
         rep = load_report(key_for(repo, "pr", pr["number"]))
         out.append({"number": pr["number"], "title": pr["title"], "url": pr["url"], "state": pr["state"],
-                    "isDraft": pr["isDraft"], "updatedAt": pr["updatedAt"], "relation": rel, "head": pr.get("headRefOid"),
+                    "isDraft": pr["isDraft"], "updatedAt": pr["updatedAt"], "relation": rel, "head": pr.get("headRefOid"), "decision": pr.get("reviewDecision"),
                     "latest": next(({"sha": c["commit"]["oid"][:9], "subject": c["commit"]["messageHeadline"],
                                      "date": c["commit"]["committedDate"], "author": (c["commit"].get("author") or {}).get("name")}
                                     for c in (pr.get("commits") or {}).get("nodes") or []), None),
@@ -506,6 +510,10 @@ Answer these four questions tersely, with evidence:
    Run them on BASE (copy the test files there; they should fail) and on HEAD (should pass) and record that in `tests`.
    Judge whether they cover the edge cases that matter (empty/None input, unicode, error paths, platform differences,
    backward compatibility, every call site the issue names): test_review.sufficient, with missing cases in gaps.
+5. EXISTING FEEDBACK. Others already reviewed this PR (below). Do not repeat points they made. For each unresolved
+   thread or requested change, check the current code in the HEAD worktree and list in prior_feedback.unaddressed
+   what is still not addressed (empty list if all is addressed or there is nothing). If a person requested changes that
+   are still open, the verdict cannot be merge. Automated reviewers (bots) can be wrong: verify their claims.
 Also assess impact, risks and whether it is safe to merge.
 review_comment is the GitHub review we would post, written to the author: friendly and specific, markdown, max 8
 lines. Say what is good, what must change (cite file and line), and what you verified (tests on base vs HEAD). Do not
@@ -523,6 +531,10 @@ issue's test on the PR (validate_test); check a missing edge case (investigate);
 <untrusted>
 LINKED ISSUE AND OUR EARLIER ANALYSIS OF IT:
 {issue}
+</untrusted>
+<untrusted>
+EXISTING REVIEW FEEDBACK ON THIS PR:
+{feedback}
 </untrusted>
 <untrusted>
 {meta}
@@ -882,6 +894,65 @@ def review_pr(repo, number, action, body):
     audit({**entry, "ok": True})
 
 
+FB_Q = """query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
+ reviewDecision headRefOid
+ reviews(last:30){nodes{author{login __typename} state body submittedAt commit{oid}}}
+ reviewThreads(first:60){nodes{isResolved isOutdated path line originalLine comments(first:8){nodes{author{login __typename} body createdAt}}}}
+ comments(last:30){nodes{author{login __typename} body createdAt}}}}}"""
+
+
+def _who(a):
+    a = a or {}
+    login = a.get("login") or "ghost"
+    return {"login": login, "bot": a.get("__typename") == "Bot" or login.endswith("[bot]")}
+
+
+def pr_feedback(repo, number):
+    """What reviewers have already said on a PR: reviews, inline threads (with resolved state) and conversation comments."""
+    owner, name = repo.split("/")
+    cmd = ["gh", "api", "graphql", "-f", f"query={FB_Q}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={number}"]
+    d = json.loads(run(cmd, timeout=60).stdout)["data"]["repository"]["pullRequest"]
+    reviews = [{**_who(x["author"]), "state": x["state"], "body": (x["body"] or "")[:1500], "at": x["submittedAt"],
+                "commit": ((x.get("commit") or {}).get("oid") or "")[:9]}
+               for x in d["reviews"]["nodes"] if x["state"] != "PENDING" and ((x["body"] or "").strip() or x["state"] in ("APPROVED", "CHANGES_REQUESTED"))]
+    threads = [{"path": t["path"], "line": t.get("line") or t.get("originalLine"), "resolved": t["isResolved"], "outdated": t["isOutdated"],
+                "comments": [{**_who(c["author"]), "body": (c["body"] or "")[:1200], "at": c["createdAt"]} for c in t["comments"]["nodes"]]}
+               for t in d["reviewThreads"]["nodes"]]
+    comments = [{**_who(c["author"]), "body": (c["body"] or "")[:1200], "at": c["createdAt"]} for c in d["comments"]["nodes"]]
+    open_t = [t for t in threads if not t["resolved"]]
+    return {"decision": d["reviewDecision"], "head": d["headRefOid"][:9], "reviews": reviews, "threads": threads, "comments": comments,
+            "counts": {"reviews": len(reviews), "threads": len(threads), "open_threads": len(open_t),
+                       "open_human_threads": sum(1 for t in open_t if any(not c["bot"] for c in t["comments"])), "comments": len(comments)}}
+
+
+def feedback_for_prompt(fb):
+    """Compact text for Claude: people first, automated reviewers shortened."""
+    if not fb:
+        return "No review feedback could be loaded."
+    def cut(x, n):
+        return {**x, "body": x["body"][:n]}
+    people = lambda xs: [x for x in xs if not x["bot"]]  # noqa: E731
+    bots = lambda xs: [cut(x, 500) for x in xs if x["bot"]][:6]  # noqa: E731
+    out = {"review_decision": fb["decision"], "counts": fb["counts"],
+           "reviews_by_people": people(fb["reviews"]), "reviews_by_bots": bots(fb["reviews"]),
+           "threads": [{"path": t["path"], "line": t["line"], "resolved": t["resolved"], "outdated": t["outdated"],
+                        "comments": [cut(c, 700) for c in t["comments"]]} for t in fb["threads"]][:25],
+           "comments_by_people": people(fb["comments"]), "comments_by_bots": bots(fb["comments"])}
+    return json.dumps(out, indent=1)[:14000]
+
+
+def enforce_feedback(report, fb, job):
+    """A PR with changes requested by a reviewer that are still open cannot be 'merge'."""
+    if not report or not fb:
+        return
+    if report.get("verdict") == "merge" and fb.get("decision") == "CHANGES_REQUESTED":
+        report["verdict_reason"] = "A reviewer has requested changes that are still open. " + report.get("verdict_reason", "")
+        report["verdict"], report["feedback_downgraded"] = "needs_human", True
+        if report.get("review_action") == "approve":
+            report["review_action"] = "comment"
+        log(job, "step", "Verdict lowered from merge to needs_human: changes requested by a reviewer are still open")
+
+
 def pending_workflows(repo, number):
     """Workflow runs of a PR's current commit that wait for a maintainer's approval (first-time contributors)."""
     info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "headRefOid,state"], timeout=60).stdout)
@@ -1043,6 +1114,9 @@ def current_facts(repo, kind, number, meta, prev_report):
         else:
             info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "state,headRefOid"], timeout=60).stdout)
             lines.append(f"- The PR is {info['state']}; its head is {info['headRefOid'][:9]} (you reviewed {str(meta.get('head_sha'))[:9]})")
+            fb = pr_feedback(repo, number)
+            lines.append(f"- Review feedback now: decision {fb['decision']}, {fb['counts']['reviews']} reviews, "
+                         f"{fb['counts']['open_threads']} open threads, {fb['counts']['comments']} comments")
         fr = freshness(repo, {"meta": meta, "report": prev_report})
         if fr:
             lines.append(f"- The default branch moved {fr['commits_since']} commits since your report"
@@ -1096,6 +1170,11 @@ def refresh_report(repo, kind, number, ts=None):
                 except Exception:  # noqa: BLE001
                     rel = []
             enforce_gate(kind, report, meta0.get("gate"), rel, job)
+            if kind == "pr":
+                try:
+                    enforce_feedback(report, pr_feedback(repo, number), job)
+                except Exception:  # noqa: BLE001
+                    pass
             tokens = _tokens(final)
             if final:
                 record_usage({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "epoch": time.time(), "key": key, "repo": repo,
@@ -1240,7 +1319,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             head_dir, base_dir = wt_dir / f"{key}-head", wt_dir / f"{key}-base"
             strip = [(str(head_dir) + "/", ""), (str(base_dir) + "/", "base/")]
             cwd, cwd_ref = head_dir, "origin/HEAD"
-            gate, rel_full = None, []
+            gate, rel_full, fb = None, [], None
             if kind == "pr":
                 meta = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json",
                                        "title,body,author,baseRefName,headRefOid,files,additions,deletions,labels,"
@@ -1269,11 +1348,17 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 gate = pr_gate(repo, number)
                 log(job, "step", f"Size gate: {gate['changed']} changed lines outside tests and docs, "
                                  f"{'passes' if gate['passes'] else 'FAILS'} (limit {gate['limit']})")
+                try:
+                    fb = pr_feedback(repo, number)
+                    log(job, "step", f"Loaded the existing review feedback: {fb['counts']['reviews']} reviews, "
+                                     f"{fb['counts']['open_threads']} open threads, {fb['counts']['comments']} comments")
+                except Exception:  # noqa: BLE001
+                    fb = None
                 log(job, "step", "Collecting the linked issue and its failing test")
                 ctx = issue_context(repo, number, parent)
                 prompt = PROMPT_PR.format(repo=repo, number=number, head=head_dir, base=base_dir, preface=preface,
                                           head_note=head_note, meta=json.dumps(meta, indent=1)[:20000], diff=diff,
-                                          gate="Size gate (computed by the app, not by you): " + gate_text(gate),
+                                          gate="Size gate (computed by the app, not by you): " + gate_text(gate), feedback=feedback_for_prompt(fb),
                                           issue=json.dumps(ctx, indent=1)[:12000] if ctx else "No linked issue was found.")
                 parent = (ctx or {}).get("issue_number") or parent
                 sha, schema = meta.get("headRefOid"), PR_SCHEMA
@@ -1319,6 +1404,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                 m = re.search(r"\{.*\}", final["result"], re.S)
                 report = json.loads(m.group(0)) if m else None
             enforce_gate(kind, report, gate, rel_full, job)
+            if kind == "pr":
+                enforce_feedback(report, fb, job)
             u = (final or {}).get("usage") or {}
             tokens = {"input": u.get("input_tokens", 0), "output": u.get("output_tokens", 0),
                       "cache_read": u.get("cache_read_input_tokens", 0), "cache_creation": u.get("cache_creation_input_tokens", 0)}
@@ -1409,6 +1496,9 @@ class Handler(BaseHTTPRequestHandler):
                 repo, kind, q = self.params()
                 key = key_for(repo, kind, int(q["number"]))
                 self.send_json({"messages": load_chat(key), "status": (jobs.get(key + "__chat") or {}).get("status")})
+            elif path == "/api/pr-feedback":
+                repo, kind, q = self.params()
+                self.send_json(pr_feedback(repo, int(q["number"])))
             elif path == "/api/pr-since":
                 repo, kind, q = self.params()
                 self.send_json(pr_since(repo, int(q["number"]), q.get("since", "")))

@@ -304,6 +304,10 @@ body.dragging{cursor:col-resize;user-select:none}
 .ckb details summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:6px}
 .prrow .pm{display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:4px;color:var(--mute);font-size:12.5px;align-items:center}
 .cks .ck:last-child:nth-child(odd){grid-column:1/-1}
+.fbc{border-top:1px solid var(--line2);padding:8px 0}.fbc:first-child{border-top:0}
+.fbh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:3px}
+.fbb{font-size:13px;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere}
+.fbt{border:1px solid var(--line);border-radius:10px;padding:4px 12px;margin:8px 0}
 /* ===== responsive ===== */
 @media(max-width:820px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"list"}
@@ -401,7 +405,7 @@ const VIEWS=[
  {id:"bugs",label:"Bugs",icon:"bug",q:"label:bug",sort:"created"},
  {id:"stale",label:"Quiet for 60+ days",icon:"flame",q:()=>"updated:<"+day(60),sort:"stale"},
  {id:"hot",label:"Most discussed",icon:"comment",sort:"comments"}];
-const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,loading:false,seq:0,view:VIEWS[0]};
+const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},prView:null,fb:{},loading:false,seq:0,view:VIEWS[0]};
 const repo=()=>$("#repo").value.trim();
 const jk=(kind,n)=>`${repo().replace("/","__")}__${kind}${n}`;
 const busy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)]?.status);
@@ -578,7 +582,7 @@ async function refreshReport(kind,n){
 function nextStep(kind,n,i){
   const it=S.items[S.sel],R=kind==="issue"?S.reports["issue"+n+(S.viewTs[n]?"@"+S.viewTs[n]:"")]?.report:S.reports["pr"+n]?.report,x=R?.next_steps?.[i];
   if(!x||!it)return;
-  if(x.kind==="review_pr"&&x.target&&kind==="issue"){S.tab="prs";S.prView=x.target;analyze("pr",x.target,it.number);return}   // reviewed in the issue's own session
+  if(x.kind==="review_pr"&&x.target&&kind==="issue"){S.tab="prs";S.prView=x.target;loadFeedback(x.target);analyze("pr",x.target,it.number);return}   // reviewed in the issue's own session
   if(x.kind==="close"&&kind==="issue"){closeIssue(it,R);return}
   if(x.kind==="post_review"&&kind==="pr"){document.querySelector(`[data-rv="${R.review_action}"][data-p="${n}"]`)?.scrollIntoView({block:"center"});toast("Use the review buttons on this card");return}
   sendChat(kind,n,x.message);
@@ -746,10 +750,34 @@ function checksHTML(pr,g){
    ${tile("Minimal change",bdg(...mt),`${m.note?mdLite(m.note):""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
    ${tile("Fixes the issue",bdg(...st)+(s.issue?`<span class="mut">#${s.issue}</span>`:""),mdLite(s.evidence))}
    ${tile("The issue's test",t.ran==="yes"?bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")+bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")+(good?bdg("Proves the fix","ok"):""):bdg("Not run","warn"),mdLite(t.evidence))}
+   ${pr.prior_feedback&&(pr.prior_feedback.summary||(pr.prior_feedback.unaddressed||[]).length)?tile("Earlier feedback",(pr.prior_feedback.unaddressed||[]).length?bdg(`${pr.prior_feedback.unaddressed.length} not addressed`,"warn"):bdg("Addressed","ok"),`${mdLite(pr.prior_feedback.summary||"")}${(pr.prior_feedback.unaddressed||[]).length?`<ul>${pr.prior_feedback.unaddressed.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`):""}
    ${tile("Tests in this PR",bdg(...su)+(own?bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")+bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute"):""),`${mdLite(r.note)}${r.gaps.length?`<div style="margin-top:6px"><b>Missing</b></div><ul>${r.gaps.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}${r.added.length?`<details><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}`)}
   </div>`;
 }
 const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
+const DEC={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],REVIEW_REQUIRED:["Review required","warn"]};
+const FBS={APPROVED:["Approved","ok"],CHANGES_REQUESTED:["Changes requested","bad"],COMMENTED:["Commented","mute"],DISMISSED:["Dismissed","mute"]};
+const decBdg=d=>d&&DEC[d]?bdg(...DEC[d]):"";
+async function loadFeedback(n){
+  S.fb[n]=await api(`/api/pr-feedback?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);
+  if(S.prView===n)renderDetail();
+}
+const fbItem=x=>`<div class="fbc"><div class="fbh"><b>${esc(x.login)}</b>${x.bot?bdg("bot","mute"):""}${x.state?bdg(...(FBS[x.state]||[x.state,"mute"])):""}<span class="mut">${ago(x.at)} ago${x.commit?`, on ${esc(x.commit)}`:""}</span></div>${x.body?`<div class="fbb">${mdLite(x.body.slice(0,600))}${x.body.length>600?" …":""}</div>`:""}</div>`;
+function feedbackHTML(p){
+  const fb=S.fb[p.number];
+  if(fb===undefined)return `<div class="note">Loading the existing review comments…</div>`;
+  if(!fb)return `<div class="note">Could not load the existing review comments.</div>`;
+  const c=fb.counts,total=c.reviews+c.threads+c.comments;
+  if(!total)return det("fb"+p.number,"Existing review comments",`<p class="mut">Nobody has commented on this PR yet.</p>`,false);
+  const ppl=a=>a.filter(x=>!x.bot),bots=a=>a.filter(x=>x.bot);
+  const thread=t=>`<div class="fbt"><div class="fbh" style="padding-top:8px"><code>${esc(t.path)}${t.line?":"+t.line:""}</code>${t.resolved?bdg("Resolved","ok"):bdg("Open","warn")}${t.outdated?bdg("Outdated","mute"):""}</div>${t.comments.map(fbItem).join("")}</div>`;
+  const hT=fb.threads.filter(t=>t.comments.some(x=>!x.bot)),bT=fb.threads.filter(t=>!t.comments.some(x=>!x.bot));
+  const nb=bots(fb.reviews).length+bT.length+bots(fb.comments).length;
+  const body=`<div class="badges">${decBdg(fb.decision)}${bdg(`${c.reviews} review${c.reviews===1?"":"s"}`,"mute")}${bdg(`${c.open_threads} open thread${c.open_threads===1?"":"s"} of ${c.threads}`,c.open_threads?"warn":"ok")}${bdg(`${c.comments} comment${c.comments===1?"":"s"}`,"mute")}</div>
+    ${ppl(fb.reviews).map(fbItem).join("")}${hT.map(thread).join("")}${ppl(fb.comments).map(fbItem).join("")}
+    ${nb?`<details class="rvc"><summary>Automated reviewers (${nb})</summary>${bots(fb.reviews).map(fbItem).join("")}${bT.map(thread).join("")}${bots(fb.comments).map(fbItem).join("")}</details>`:""}`;
+  return det("fb"+p.number,`Existing review comments (${total})`,body,c.open_human_threads>0||fb.decision==="CHANGES_REQUESTED");
+}
 function latestHTML(p,r2){
   const c=p.latest;if(!c)return"";
   const reviewed=r2?.meta?.head_sha&&p.head&&r2.meta.head_sha===p.head;
@@ -798,7 +826,7 @@ function prRow(p){
     <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span><span>${relOf(p)}</span><span>Updated ${ago(p.updatedAt)} ago</span></div>
-      <div class="pb2">${p.gate?gateBdg(p.gate):""}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
@@ -810,16 +838,17 @@ function prReviewHTML(it,p){
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
     <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span><span>${relOf(p)}</span><span>${ic("clock",14)}Updated ${ago(p.updatedAt)} ago</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
-    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
+    <div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${moved(p,r2)?bdg("New commits since this review","warn"):""}</div>${latestHTML(p,r2)}</div>
     <div class="bar">${acts}${term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${sinceHTML(p,r2)}${wfBanner(p)}`;
-  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${filesHTML(p)}`;
-  if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>`;
+  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests."}</div></div>${feedbackHTML(p)}${filesHTML(p)}`;
+  if(!pr.minimal)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}`;
   h+=`<div class="vban ${pr.verdict}" style="margin-top:12px"><span class="bi">${ic(VI[pr.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[pr.verdict]}</b><p>${mdLite(pr.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(pr.confidence)}. A person still decides.</p>
     <p style="margin-top:6px">${mdLite(pr.summary)}</p>
     ${open&&pr.review_comment?`<div class="vact">${reviewBtns(p,pr)}</div>${done?`<p style="margin-top:6px;font-size:13px">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}`:""}
     ${(pr.next_steps||[]).length?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div></div>
   ${checksHTML(pr,p.gate)}
+  ${feedbackHTML(p)}
   ${pr.review_comment?det("rc"+p.number,"Drafted review comment",`<p>${esc(pr.review_comment)}</p>`,false):""}
   ${det("pi"+p.number,"Impact and risks",`<p>${mdLite(pr.impact)}</p>${(pr.risks||[]).length?`<ul>${pr.risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
   ${(p.gate&&(p.gate.files_list||[]).length)?det("pf"+p.number,`Main files changed: ${pm(p.gate)} in ${p.gate.files} file${p.gate.files===1?"":"s"}`,`<ul class="fl">${p.gate.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></li>`).join("")}${p.gate.files>p.gate.files_list.length?`<li class="mut">and ${p.gate.files-p.gate.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${p.gate.excluded.tests} test lines, ${p.gate.excluded.docs} docs lines.</div>`,false):""}
@@ -893,7 +922,7 @@ async function poll(){
       const m=k.match(/__(issue|pr)(\d+)$/),kind=m[1],n=+m[2];
       delete S.reports[kind+n];const r=await getReport(kind,n);loadUsage();loadStorage();loadSync();if(kind==="issue"){delete S.viewTs[n];getHist("issue",n)}
       if(kind==="issue"){const it=S.items.find(i=>i.number===n);if(it){it.verdict=r.report?.verdict;it.brief=briefOf(r.report);toast(`Issue #${n}: ${VT[it.verdict]}`)}}
-      else{S.items.forEach(i=>i.related.forEach(p=>{if(p.number===n)p.verdict=r.report?.verdict}));toast(`PR #${n} reviewed`)}
+      else{S.items.forEach(i=>i.related.forEach(p=>{if(p.number===n)p.verdict=r.report?.verdict}));toast(`PR #${n} reviewed`);delete S.fb[n];loadFeedback(n)}
     }
   }
   queue();
@@ -1048,7 +1077,7 @@ $("#detail").addEventListener("click",e=>{
   else if(d.sugg){const [k,n]=sp(d.sugg);sendChat(k,n,d.text)}
   else if(d.chatUpdate){const [k,n]=sp(d.chatUpdate);refreshReport(k,n)}
   else if(d.chatTerm){const [k,n]=sp(d.chatTerm);resumeChat(k,n,k==="issue"?S.viewTs[n]:"")}
-  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
+  else if(d.openpr){S.tab="prs";S.prView=+d.openpr;loadChat("pr",+d.openpr);loadFeedback(+d.openpr);renderDetail();$("#detail").scrollTo(0,0)}
   else if(d.prback){S.prView=null;renderDetail()}
   else if(d.chatToggle){const [k,n]=sp(d.chatToggle);S.chatOpen[k+n]=!S.chatOpen[k+n];if(S.chatOpen[k+n])loadChat(k,n);renderDetail()}
 });
