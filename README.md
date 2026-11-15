@@ -38,7 +38,7 @@ unless you click a button and confirm it.**
 
 ```bash
 gh auth login                  # once
-cd pr-triage
+cd backlog-zero
 python3 server.py              # then open http://127.0.0.1:8765
 ```
 
