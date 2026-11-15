@@ -232,6 +232,7 @@ def auth_status():
 
 PAGE_SIZE = 25
 PRF = ("fragment PRF on PullRequest{number title url state isDraft updatedAt headRefOid author{login} "
+       "commits(last:1){nodes{commit{oid messageHeadline committedDate author{name}}}} "
        "files(first:100){totalCount nodes{path additions deletions}}}")
 ISSUE_RELATED = ("related:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT],first:20){nodes{__typename "
                  "... on CrossReferencedEvent{source{__typename ...PRF}} ... on ConnectedEvent{subject{__typename ...PRF}}}} "
@@ -256,6 +257,9 @@ def parse_related(node, repo):
         rep = load_report(key_for(repo, "pr", pr["number"]))
         out.append({"number": pr["number"], "title": pr["title"], "url": pr["url"], "state": pr["state"],
                     "isDraft": pr["isDraft"], "updatedAt": pr["updatedAt"], "relation": rel, "head": pr.get("headRefOid"),
+                    "latest": next(({"sha": c["commit"]["oid"][:9], "subject": c["commit"]["messageHeadline"],
+                                     "date": c["commit"]["committedDate"], "author": (c["commit"].get("author") or {}).get("name")}
+                                    for c in (pr.get("commits") or {}).get("nodes") or []), None),
                     "gate": gate_from_files((pr.get("files") or {}).get("nodes") or [],
                                             ((pr.get("files") or {}).get("totalCount") or 0) > len((pr.get("files") or {}).get("nodes") or [])),
                     "author": (pr.get("author") or {}).get("login", "ghost"),
@@ -285,7 +289,7 @@ SORTS = {"updated": "sort:updated-desc", "created": "sort:created-desc", "oldest
 CI_MAP = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "pending", "EXPECTED": "pending"}
 
 
-def list_items(repo, kind, after=None, q="", sort="updated", draft="", ci="", review="", linked=""):
+def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", review="", linked=""):
     """One page (25) of open PRs/issues using GraphQL search with a cursor."""
     parts = [f"repo:{repo}", "is:pr" if kind == "pr" else "is:issue", "is:open", SORTS.get(sort, SORTS["updated"])]
     if kind == "pr":
@@ -303,7 +307,14 @@ def list_items(repo, kind, after=None, q="", sort="updated", draft="", ci="", re
            "-F", f"first={PAGE_SIZE}"]
     if after:
         cmd += ["-f", f"after={after}"]
-    res = json.loads(run(cmd, timeout=120).stdout)["data"]["search"]
+    for attempt in range(3):  # GitHub sometimes answers 502/503 for a moment
+        try:
+            res = json.loads(run(cmd, timeout=120).stdout)["data"]["search"]
+            break
+        except RuntimeError as e:
+            if attempt == 2 or "HTTP 50" not in str(e):
+                raise
+            time.sleep(1.5 * (attempt + 1))
     items = []
     for n in res["nodes"]:
         if not n:
@@ -879,6 +890,24 @@ def pending_workflows(repo, number):
     return {"head": info["headRefOid"], "state": info["state"], "runs": json.loads(out or "[]")}
 
 
+def pr_since(repo, number, since):
+    """The PR's own commits pushed after the commit that was reviewed (merges of the base branch are flagged)."""
+    if not re.match(r"^[0-9a-f]{7,40}$", since):
+        raise ValueError("bad commit")
+    info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "commits,headRefOid"], timeout=60).stdout)
+    commits = [{"sha": c["oid"][:9], "full": c["oid"], "subject": c["messageHeadline"], "date": c["committedDate"],
+                "author": (c.get("authors") or [{}])[0].get("name")} for c in info["commits"]]
+    out = {"head": info["headRefOid"][:9], "since": since[:9]}
+    idx = next((i for i, c in enumerate(commits) if c["full"].startswith(since) or since.startswith(c["full"])), None)
+    if idx is None:  # the reviewed commit is no longer part of the PR: the branch was force-pushed
+        return {**out, "status": "rewritten", "commits": [], "count": None}
+    newer = commits[idx + 1:]
+    for c in newer:
+        c.pop("full")
+    return {**out, "status": "ahead" if newer else "same", "count": len(newer), "commits": newer[-8:],
+            "only_merges": bool(newer) and all(c["subject"].startswith("Merge ") for c in newer)}
+
+
 def approve_workflows(repo, number, expected_head):
     cur = pending_workflows(repo, number)
     if cur["state"] != "OPEN":
@@ -1365,7 +1394,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(auth_status())
             elif path == "/api/list":
                 repo, kind, q = self.params()
-                self.send_json(list_items(repo, kind, q.get("after") or None, q.get("q", ""), q.get("sort", "updated"),
+                self.send_json(list_items(repo, kind, q.get("after") or None, q.get("q", ""), q.get("sort", "created"),
                                           q.get("draft", ""), q.get("ci", ""), q.get("review", ""), q.get("linked", "")))
             elif path == "/api/jobs":
                 self.send_json({k: {kk: v[kk] for kk in v if kk != "events" and not kk.startswith("_")} | {"last": (v["events"][-1]["text"] if v["events"] else "")}
@@ -1380,6 +1409,9 @@ class Handler(BaseHTTPRequestHandler):
                 repo, kind, q = self.params()
                 key = key_for(repo, kind, int(q["number"]))
                 self.send_json({"messages": load_chat(key), "status": (jobs.get(key + "__chat") or {}).get("status")})
+            elif path == "/api/pr-since":
+                repo, kind, q = self.params()
+                self.send_json(pr_since(repo, int(q["number"]), q.get("since", "")))
             elif path == "/api/workflows":
                 repo, kind, q = self.params()
                 self.send_json(pending_workflows(repo, int(q["number"])))

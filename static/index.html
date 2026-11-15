@@ -288,6 +288,8 @@ body.dragging{cursor:col-resize;user-select:none}
 .qi{white-space:nowrap}.qi>span:nth-child(2){flex:none}.qi>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fl{list-style:none;padding:0!important;margin:6px 0 0}.fl li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0}
 .add{color:var(--merge);font-weight:600}.del{color:var(--bad);font-weight:600}
+.cl{list-style:none;padding:0!important;margin:6px 0 0}.cl li{margin:5px 0;line-height:1.45}
+.step .sv{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 /* ===== responsive ===== */
 @media(max-width:820px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-areas:"list"}
@@ -331,7 +333,7 @@ body.dragging{cursor:col-resize;user-select:none}
       <div class="ltitle"><button class="iconb" id="tside" title="Show or hide the sidebar" aria-label="Show or hide the sidebar"></button><h1 id="vtitle">All open issues</h1><span id="vcount"></span></div>
       <label class="search"><span id="seic"></span><span class="sr">Search issues</span><input id="q" type="search" placeholder="Search issues" autocomplete="off"><kbd>/</kbd></label>
       <div class="lrow">
-        <select id="sort" aria-label="Sort"><option value="updated">Recently updated</option><option value="created">Newest</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option><option value="comments">Most discussed</option></select>
+        <select id="sort" aria-label="Sort"><option value="created">Newest</option><option value="updated">Recently updated</option><option value="oldest">Oldest</option><option value="stale">Least recently updated</option><option value="comments">Most discussed</option></select>
         <span class="sp"></span>
         <button class="btn sm" id="batch"></button>
       </div>
@@ -379,13 +381,13 @@ const VI={merge:"check",needs_changes:"alert",needs_human:"flag",close:"x",needs
 const VCLS={needs_human:"vd-human",close:"vd-close",needs_info:"vd-info"};
 const day=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
 const VIEWS=[
- {id:"all",label:"All open issues",icon:"list",q:"",sort:"updated"},
- {id:"linked",label:"Has a related PR",icon:"link",linked:"yes",sort:"updated"},
- {id:"nopr",label:"No PR yet",icon:"nolink",linked:"no",sort:"updated"},
- {id:"bugs",label:"Bugs",icon:"bug",q:"label:bug",sort:"updated"},
+ {id:"all",label:"All open issues",icon:"list",q:"",sort:"created"},
+ {id:"linked",label:"Has a related PR",icon:"link",linked:"yes",sort:"created"},
+ {id:"nopr",label:"No PR yet",icon:"nolink",linked:"no",sort:"created"},
+ {id:"bugs",label:"Bugs",icon:"bug",q:"label:bug",sort:"created"},
  {id:"stale",label:"Quiet for 60+ days",icon:"flame",q:()=>"updated:<"+day(60),sort:"stale"},
  {id:"hot",label:"Most discussed",icon:"comment",sort:"comments"}];
-const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},loading:false,seq:0,view:VIEWS[0]};
+const S={items:[],sel:-1,cursors:[null],page:0,total:0,hasNext:false,endCursor:null,jobs:{},reports:{},tab:"analysis",open:{},live:{},viewTs:{},hist:{},usage:null,actions:[],user:"",checkout:{},wf:{},chat:{},draft:{},chatOpen:{},since:{},loading:false,seq:0,view:VIEWS[0]};
 const repo=()=>$("#repo").value.trim();
 const jk=(kind,n)=>`${repo().replace("/","__")}__${kind}${n}`;
 const busy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)]?.status);
@@ -415,7 +417,7 @@ async function load(reset){
     S.loading=false;renderList();
     if(innerWidth>820&&S.items.length)select(0);else renderDetail();
   }catch(e){if(seq!==S.seq)return;S.loading=false;S.items=[];
-    $("#items").innerHTML=`<div class="error"><b>Could not load issues.</b><br>${esc(e.message)}<br>Check the repository name and your GitHub login, then refresh.</div>`;syncPager()}
+    $("#items").innerHTML=`<div class="error"><b>Could not load issues.</b><br>${esc(e.message)}<br>If GitHub had a hiccup, <button class="btn sm" id="retry">Try again</button> Otherwise check the repository name and your GitHub login.</div>`;$("#retry").onclick=()=>load(false);syncPager()}
 }
 function go(dir){
   if(S.loading)return;
@@ -481,7 +483,7 @@ async function select(x,scroll){
   if(scroll)$$(".item")[x]?.scrollIntoView({block:"nearest"});
   const it=S.items[x];renderDetail();$("#detail").classList.add("open");watch(it);
   await Promise.all([getHist("issue",it.number),getReport("issue",it.number),...it.related.filter(p=>p.verdict).map(p=>getReport("pr",p.number))]);
-  loadCheckout(it);loadWorkflows(it);loadChat("issue",it.number);
+  loadCheckout(it);loadWorkflows(it);loadChat("issue",it.number);loadSince(it);
   if(S.items[S.sel]===it)renderDetail();
 }
 const EV={yes:["Yes","yes","check"],no:["No","no","x"],unknown:["Unknown","warn","help"],no_test:["No test","warn","alert"],not_applicable:["Not applicable","","minus"],unable:["Unable to","warn","help"]};
@@ -538,7 +540,7 @@ function chatHTML(kind,n,R,meta){
 }
 function prChat(p,pr){
   if(!pr)return"";const r2=S.reports["pr"+p.number],open=!!S.chatOpen["pr"+p.number];
-  return `${nextHTML("pr",p.number,pr)}<div style="margin-top:8px"><button class="btn sm" data-chat-toggle="pr:${p.number}">${ic("comment",14)}${open?"Hide chat":"Chat about this PR"}</button></div>${open?chatHTML("pr",p.number,pr,r2?.meta):""}`;
+  return `<div style="margin-top:14px">${nextHTML("pr",p.number,pr)}</div><div style="margin-top:2px"><button class="btn sm" data-chat-toggle="pr:${p.number}">${ic("comment",14)}${open?"Hide chat":"Chat about this PR"}</button></div>${open?chatHTML("pr",p.number,pr,r2?.meta):""}`;
 }
 async function loadChat(kind,n){
   const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=${kind}&number=${n}`).catch(()=>null);
@@ -679,14 +681,14 @@ function analysisHTML(it,R,r,b){
     (R.duplicate_of||[]).length?bdg("Duplicate of "+R.duplicate_of.map(n=>"#"+n).join(", "),"warn"):""].filter(Boolean).join("");
   const facts=[["Impact",R.impact],["Workaround",R.workaround||"None known"],["Where",[R.area,R.versions&&R.versions!=="unknown"?"versions "+R.versions:""].filter(Boolean).join(", ")],
     ["Demand",`${it.comments} comments, ${it.reactions||0} reactions`],["Owner",R.owner]].filter(f=>f[1]);
-  return `<div class="card"><p class="tldr">${esc(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${esc(f[1])}</dd>`).join("")}</dl></div>
-  <div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div><b>${VT[R.verdict]}</b><p>${esc(R.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(R.confidence)}. A person still decides.</p>
+  return `<div class="card"><p class="tldr">${mdLite(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${mdLite(f[1])}</dd>`).join("")}</dl></div>
+  <div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p><p style="color:var(--ink2);margin-top:4px;font-size:13px">Confidence ${esc(R.confidence)}. A person still decides.</p>
     ${R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?`<p style="margin-top:6px"><b>${REL[R.relevance.verdict]}.</b> ${esc(R.relevance.note)}</p>`:""}
     ${R.verdict==="close"||(R.close_reason&&R.close_reason!=="none")?`<div class="vact"><button class="btn primary" id="closeIssue">Close issue on GitHub</button></div>`:""}</div></div>
   ${nextHTML("issue",it.number,R)}
-  ${det("fix","Root cause and fix",`<p>${esc(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${esc(R.approach)}</p>`,true)}
-  ${det("test","Reproduction and failing test",`<p>${esc(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,true)}
-  ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${esc(x.assessment)}</p>`).join(""),true):""}
+  ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,true)}
+  ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,true)}
+  ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${VT[v]}</span>`:""})()}</p>`).join(""),true):""}
   ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
   ${R.reply_draft?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
   ${lg.length?det("log",`Session log (${lg.length} steps)`,`<ol class="feed" style="margin:-12px -16px;border-radius:0 0 12px 12px">${lg.map(evRow).join("")}</ol>`,false):""}
@@ -719,15 +721,37 @@ function reviewHTML(pr,g){
   const good=t.ran==="yes"&&t.fails_on_base==="yes"&&t.passes_on_branch==="yes";
   const gr=g?`<dt>Size gate</dt><dd><div class="pl">${bdg(g.passes?"Passes":"Fails",g.passes?"ok":"bad")}<span><b>${pm(g)}</b> in ${g.files} main file${g.files===1?"":"s"}, limit ${g.limit}</span></div><span class="mut">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</span>
 ${pr.gate_downgraded?"<span>The verdict was lowered because of this gate.</span>":""}</dd>`:"";
-  return `<dl class="rv"><div class="sum">${esc(pr.summary)}</div>${gr}
-  <dt>Minimal?</dt><dd><div class="pl">${bdg(...mt)}</div>${m.note?`<span>${esc(m.note)}</span>`:""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</dd>
-  <dt>Solves the issue?</dt><dd><div class="pl">${bdg(...st)}${s.issue?`<span class="mut">issue #${s.issue}</span>`:""}</div><span>${esc(s.evidence)}</span></dd>
-  <dt>Issue's test</dt><dd><div class="pl">${t.ran==="yes"?`${bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")}${bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")}${good?bdg("Proves the fix","ok"):""}`:bdg("Not run","warn")}</div><span>${esc(t.evidence)}</span></dd>
-  <dt>Tests in this PR</dt><dd><div class="pl">${bdg(...su)}${own?`${bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")}${bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute")}`:""}</div><span>${esc(r.note)}</span>
-   ${r.gaps.length?`<span><b>Missing:</b></span><ul>${r.gaps.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+  return `<dl class="rv"><div class="sum">${pr.verdict_reason?`<b>${esc(VT[pr.verdict]||"")}:</b> ${mdLite(pr.verdict_reason)}<br>`:""}${mdLite(pr.summary)}</div>${gr}
+  <dt>Minimal?</dt><dd><div class="pl">${bdg(...mt)}</div>${m.note?`<span>${mdLite(m.note)}</span>`:""}${m.unrelated_changes.length?`<ul>${m.unrelated_changes.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}</dd>
+  <dt>Solves the issue?</dt><dd><div class="pl">${bdg(...st)}${s.issue?`<span class="mut">issue #${s.issue}</span>`:""}</div><span>${mdLite(s.evidence)}</span></dd>
+  <dt>Issue's test</dt><dd><div class="pl">${t.ran==="yes"?`${bdg("Fails on main: "+TST_T(t.fails_on_base),t.fails_on_base==="yes"?"ok":"warn")}${bdg("Passes on PR: "+TST_T(t.passes_on_branch),t.passes_on_branch==="yes"?"ok":"bad")}${good?bdg("Proves the fix","ok"):""}`:bdg("Not run","warn")}</div><span>${mdLite(t.evidence)}</span></dd>
+  <dt>Tests in this PR</dt><dd><div class="pl">${bdg(...su)}${own?`${bdg("Fail on main: "+TST_T(own.fails_on_base),"mute")}${bdg("Pass on PR: "+TST_T(own.passes_on_branch),"mute")}`:""}</div><span>${mdLite(r.note)}</span>
+   ${r.gaps.length?`<span><b>Missing:</b></span><ul>${r.gaps.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}
    ${r.added.length?`<details><summary>${r.added.length} test${r.added.length>1?"s":""} added or changed</summary><ul>${r.added.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`:""}</dd></dl>`;
 }
 const moved=(p,r2)=>!!(r2?.meta?.head_sha&&p.head&&r2.meta.head_sha!==p.head);
+function latestHTML(p,r2){
+  const c=p.latest;if(!c)return"";
+  const reviewed=r2?.meta?.head_sha&&p.head&&r2.meta.head_sha===p.head;
+  return `<div class="mut" style="margin-top:6px;font-size:12.5px">Latest commit <code>${esc(c.sha)}</code> ${esc(c.subject)}, ${esc(c.author||"unknown")}, ${ago(c.date)} ago${reviewed?" (this is the commit that was reviewed)":""}</div>`;
+}
+function sinceHTML(p,r2){
+  if(!moved(p,r2))return"";                       // only when a review has been run and the PR moved on
+  const d=S.since[p.number],old=r2.meta.head_sha.slice(0,9),m=r2.meta.gate,g=p.gate;
+  const delta=m&&m.added!=null&&g&&g.added!=null?` Main code was ${pm(m)} at the review, now ${pm(g)}.`:"";
+  const body=!d?`Checking what changed since ${old}.`
+    :d.status==="rewritten"?`The branch history was rewritten since the review (reviewed ${old}, now ${d.head}), probably a force push.`
+    :`${d.count} newer commit${d.count===1?"":"s"} since the review (reviewed ${old}, now ${d.head}).${d.only_merges?" They only merge the base branch, so the review may still hold.":""}${delta}`;
+  const list=d&&d.commits&&d.commits.length?`<ul class="cl">${d.commits.map(c=>`<li><code>${esc(c.sha)}</code> ${esc(c.subject)} <span style="opacity:.75">${esc(c.author||"")}, ${ago(c.date)} ago</span></li>`).join("")}</ul>`:"";
+  return `<div class="oldban" style="margin:8px 0 0"><div><b>Newer commits found.</b> ${body}${list}</div></div>`;
+}
+async function loadSince(it){
+  await Promise.all(it.related.filter(p=>p.state==="OPEN").map(async p=>{
+    const r2=S.reports["pr"+p.number];if(!moved(p,r2)){delete S.since[p.number];return}
+    if(S.since[p.number]&&S.since[p.number].head===p.head.slice(0,9))return;
+    S.since[p.number]=await api(`/api/pr-since?repo=${encodeURIComponent(repo())}&kind=pr&number=${p.number}&since=${r2.meta.head_sha}`).catch(()=>null)}));
+  if(S.items[S.sel]===it)renderDetail();
+}
 function filesHTML(p){
   const g=p.gate;if(!g||!(g.files_list||[]).length)return"";
   return `<details class="rvc"><summary>Main files changed: ${pm(g)} in ${g.files} file${g.files===1?"":"s"}</summary><ul class="fl">${g.files_list.map(f=>`<li><code>${esc(f.path)}</code> <span class="add">+${f.additions}</span> <span class="del">\u2212${f.deletions}</span></li>`).join("")}${g.files>g.files_list.length?`<li class="mut">and ${g.files-g.files_list.length} more</li>`:""}</ul><div class="mut" style="margin-top:4px">Not counted: ${g.excluded.tests} test lines, ${g.excluded.docs} docs lines.</div></details>`;
@@ -754,7 +778,8 @@ function prsHTML(it){
     return `<div class="pr"><span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
       <div><h4><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${st==="draft"?"Draft":st[0].toUpperCase()+st.slice(1)}</span><span>${esc(p.author)}</span><span>${p.relation==="fixes"?"Says it fixes this":p.relation==="linked"?"Linked to this issue":"Mentions this issue"}</span><span>Updated ${ago(p.updatedAt)} ago</span>${p.gate?gateBdg(p.gate):""}${moved(p,r2)?bdg("New commits since this review","warn"):""}${v?`<span class="vchip ${v}">${VT[v]}</span>`:""}${r2?.meta?`<span>${r2.meta.mode==="resume"?"Same session":"New session"}, ${money(r2.meta.cost_usd)}, ${tk((r2.meta.tokens?.input||0)+(r2.meta.tokens?.cache_creation||0)+(r2.meta.tokens?.cache_read||0))} tokens in, ${tk(r2.meta.tokens?.output)} out</span>`:""}</div>
-      ${asm[p.number]?`<div class="assess">${esc(asm[p.number])}</div>`:""}
+      ${latestHTML(p,r2)}${sinceHTML(p,r2)}
+      ${asm[p.number]&&!pr?`<div class="assess">${mdLite(asm[p.number])}</div>`:""}
       ${filesHTML(p)}${wfBanner(p)}${reviewHTML(pr,p.gate)}${reviewActions(p,pr)}${prChat(p,pr)}
       ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}</div>
       <div class="acts">${p.state==="OPEN"?(b?'<button class="btn sm" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn sm primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${pr?"Redo in issue session":"Continue issue session"}</button><button class="btn sm" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${pr?"Redo in new session":"New session"}</button>`):""}${r2?.meta?.session_id?`<button class="btn sm" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Continue chat</button>`:""}</div></div>`}).join("")}</div>`;
@@ -942,7 +967,7 @@ $("#spend").onclick=async()=>{await loadUsage();drawUsage();$("#umod").classList
 $("#umod").onclick=e=>{if(e.target.id==="umod")$("#umod").classList.remove("on")};
 
 /* ----- wiring ----- */
-$("#views").onclick=e=>{const b=e.target.closest("[data-v]");if(!b)return;$(".app").classList.remove("drawer");S.view=VIEWS.find(v=>v.id===b.dataset.v);$("#sort").value=S.view.sort||"updated";drawViews();load(true)};
+$("#views").onclick=e=>{const b=e.target.closest("[data-v]");if(!b)return;$(".app").classList.remove("drawer");S.view=VIEWS.find(v=>v.id===b.dataset.v);$("#sort").value=S.view.sort||"created";drawViews();load(true)};
 $("#repo").onchange=()=>{S.reports={};loadActions();loadSync();load(true)};
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
