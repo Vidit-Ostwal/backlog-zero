@@ -138,8 +138,8 @@ def get_issue(repo, number):
     return it
 
 
-def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", review="", linked=""):
-    """One page (25) of open PRs/issues using GraphQL search with a cursor."""
+def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", review="", linked="", size=PAGE_SIZE):
+    """One page (default 25) of open PRs/issues using GraphQL search with a cursor."""
     parts = [f"repo:{repo}", "is:pr" if kind == "pr" else "is:issue", "is:open", SORTS.get(sort, SORTS["updated"])]
     if kind == "pr":
         if draft in ("true", "false"):
@@ -153,7 +153,7 @@ def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", re
             parts.append("linked:pr" if linked == "yes" else "-linked:pr")
     parts.append(" ".join(q.split())[:200])
     cmd = ["gh", "api", "graphql", "-f", f"query={GQL}", "-f", f"q={' '.join(p for p in parts if p)}",
-           "-F", f"first={PAGE_SIZE}"]
+           "-F", f"first={size}"]
     if after:
         cmd += ["-f", f"after={after}"]
     for attempt in range(3):  # GitHub sometimes answers 502/503 for a moment
@@ -166,7 +166,7 @@ def list_items(repo, kind, after=None, q="", sort="created", draft="", ci="", re
             time.sleep(1.5 * (attempt + 1))
     items = [_item_from_node(n, repo, kind) for n in res["nodes"] if n]
     return {"items": items, "total": res["issueCount"], "hasNext": res["pageInfo"]["hasNextPage"],
-            "endCursor": res["pageInfo"]["endCursor"], "pageSize": PAGE_SIZE}
+            "endCursor": res["pageInfo"]["endCursor"], "pageSize": size}
 
 
 def issue_context(repo, pr_number, issue_no):

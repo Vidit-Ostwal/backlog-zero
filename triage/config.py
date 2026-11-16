@@ -110,5 +110,5 @@ DATA.mkdir(parents=True, exist_ok=True)
 WORK.mkdir(parents=True, exist_ok=True)
 
 # ---------- fixed ----------
-PAGE_SIZE = 25                                                   # the UI pages 25 issues at a time
+PAGE_SIZE = 25                                                   # default page size (the UI sends its own, 9 cards by default)
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")

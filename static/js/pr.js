@@ -238,6 +238,13 @@ function reviewMetaHTML(p,r2){
   const r=r2?.meta?.rebase,t=r&&({up_to_date:`Reviewed on the latest ${r.base} (${r.base_sha}).`,rebased:`Reviewed after a local rebase onto the latest ${r.base} (${r.base_sha}), ${r.behind} commit${r.behind===1?"":"s"} newer than the PR was. Nothing was pushed.`,error:`The branch could not be rebased onto ${r.base}, so it was reviewed as submitted.`})[r.status];
   return `${latestHTML(p,r2)}${comparedHTML(p,r2)}${t?`<div class="mut" style="margin-top:6px;font-size:12.5px">${t}</div>`:""}${reviewsHTML(p)}${r2?.meta?costHTML(r2.meta):""}`;
 }
+// Wide screens: the selected PR's review next to the issue, with a switcher when several PRs are linked.
+function splitPrHTML(it){
+  const p=it.related.find(x=>x.number===S.prView)||it.related[0];
+  if(S.prView!==p.number){S.prView=p.number;loadChat("pr",p.number);loadFeedback(p.number);loadBranch(p.number);loadCI(p.number);loadCIAuto()}
+  const sw=it.related.length>1?`<div class="prsw" role="tablist" aria-label="Related pull requests">${it.related.map(x=>`<button class="btn sm" role="tab" data-openpr="${x.number}" aria-selected="${x.number===p.number}">${ic("pr",14)}#${x.number}<span class="state ${stOf(x)}">${stLabel(stOf(x))}</span></button>`).join("")}</div>`:"";
+  return sw+prReviewHTML(it,p).replace(/<button class="btn sm" data-prback="1"[^>]*>[^<]*<\/button>/,"");
+}
 function prsHTML(it){
   if(!it.related.length)return `<div class="panel"><div class="ph"><b>No related pull requests</b>Nobody has opened a PR that mentions or fixes this issue yet.</div></div>`;
   if(S.prView){const p=it.related.find(x=>x.number===S.prView);if(p)return prReviewHTML(it,p);S.prView=null}

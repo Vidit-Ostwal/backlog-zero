@@ -90,7 +90,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/list":
                 repo, kind, q = self.params()
                 self.send_json(list_items(repo, kind, q.get("after") or None, q.get("q", ""), q.get("sort", "created"),
-                                          q.get("draft", ""), q.get("ci", ""), q.get("review", ""), q.get("linked", "")))
+                                          q.get("draft", ""), q.get("ci", ""), q.get("review", ""), q.get("linked", ""),
+                                          min(50, max(1, int(q.get("size") or PAGE_SIZE)))))
             elif path == "/api/jobs":
                 def _issue_of(k, v):
                     if v.get("kind") != "pr" or v.get("issue"):

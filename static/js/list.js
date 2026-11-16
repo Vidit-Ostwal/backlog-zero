@@ -2,7 +2,7 @@
 /* ----- loading with cursor pagination (25 per page) ----- */
 function query(){
   const v=S.view,pre=typeof v.q==="function"?v.q():(v.q||"");
-  const p=new URLSearchParams({repo:repo(),kind:"issue",sort:$("#sort").value,q:(pre+" "+$("#q").value).trim()});
+  const p=new URLSearchParams({size:S.size,repo:repo(),kind:"issue",sort:$("#sort").value,q:(pre+" "+$("#q").value).trim()});
   if(v.linked)p.set("linked",v.linked);
   const c=S.cursors[S.page];if(c)p.set("after",c);return p}
 const planOf=()=>S.plan[repo()]||{};
@@ -18,7 +18,7 @@ async function load(reset){
     const keep=r.items.filter(i=>!planOf()[i.number]);   // issues set aside in the planner leave this list
     Object.assign(S,{items:keep,total:Math.max(0,r.total-(r.items.length-keep.length)),hasNext:r.hasNext,endCursor:r.endCursor});
     S.loading=false;renderList();loadPrStates();
-    if(innerWidth>820&&S.items.length)select(0);else renderDetail();
+    showGrid();topUp();
   }catch(e){if(seq!==S.seq)return;S.loading=false;S.items=[];
     $("#items").innerHTML=`<div class="error"><b>Could not load issues.</b><br>${esc(e.message)}<br>If GitHub had a hiccup, <button class="btn sm" id="retry">Try again</button> Otherwise check the repository name and your GitHub login.</div>`;$("#retry").onclick=()=>load(false);syncPager()}
 }
@@ -64,7 +64,7 @@ function renderList(){
   el.innerHTML=(S.mode==="planner"?planBar():"")+(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{
     const b=busy("issue",i.number),v=i.verdict,pl=S.mode==="planner"&&planOf()[i.number];
     const bits=[prChip(i.related),i.comments>0?`<span>${ic("comment",14)}${i.comments}</span>`:"",whenOf(i),chips(i.brief)].filter(Boolean).join("");
-    return `<div class="item" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
+    return `<div class="item${S.fresh&&S.fresh.has(i.number)?" enter":""}" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
       <div><div class="t1">${b||v?`<span class="st ${v||""}">${b?'<span class="spin"></span>':ic(VI[v],16)}</span>`:""}<span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
       ${pl?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[pl.tag]||pl.tag,pl.tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(pl.ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${pl.note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(pl.note)}</span></div>`:""}`:""}
       <div class="t2">${bits}</div></div></div>`}).join("");
@@ -92,8 +92,34 @@ async function resumeChat(kind,n,ts){
   }catch(e){toast(e.message)}}
 const tk=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":String(n||0);
 const money=v=>v==null?"n/a":"$"+(+v).toFixed(2);
+/* A finished issue (closed, or set aside) leaves the grid: its card drops, then the next issue from the same query takes its place. */
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function retire(it){
+  const i=S.items.indexOf(it);if(i<0)return;
+  showGrid();await wait(260);                       // let the grid appear first
+  const card=$$(".item")[i],box=$("#items");
+  if(card){box.classList.add("dropping");card.classList.add("drop");await wait(560);box.classList.remove("dropping")}
+  const j=S.items.indexOf(it);if(j<0)return;        // the list changed meanwhile
+  S.items.splice(j,1);if(S.mode==="issues")S.total=Math.max(0,S.total-1);renderList();
+  await topUp();
+}
+// Fill the page back up to the chosen size. Issues set aside for later are skipped, so a page can come up short.
+async function topUp(){
+  if(S.mode!=="issues"||S.pin)return;
+  const seq=S.seq,fresh=new Set();
+  while(S.items.length+fresh.size<S.size&&S.hasNext&&seq===S.seq){
+    const need=S.size-S.items.length-fresh.size,p=query();p.set("after",S.endCursor);p.set("size",need);
+    let r;try{r=await api("/api/list?"+p)}catch{break}
+    if(seq!==S.seq)return;
+    const have=new Set(S.items.map(x=>x.number)),add=r.items.filter(x=>!planOf()[x.number]&&!have.has(x.number));
+    S.items.push(...add);add.forEach(x=>fresh.add(x.number));S.hasNext=r.hasNext;S.endCursor=r.endCursor;
+  }
+  if(fresh.size){S.fresh=fresh;renderList();loadPrStates();S.fresh=null}
+}
+/* Two screens: the card grid, and one issue filling the window. */
+function showGrid(){$(".app").classList.remove("screen-detail");$("#detail").classList.remove("open");S.sel=-1;$$(".item").forEach(r=>r.setAttribute("aria-selected","false"));renderDetail()}
 async function select(x,scroll){
-  if(x<0||x>=S.items.length)return;if(S.items[S.sel]!==S.items[x])S.prView=null;S.sel=x;
+  if(x<0||x>=S.items.length)return;$(".app").classList.add("screen-detail");if(S.items[S.sel]!==S.items[x])S.prView=null;S.sel=x;
   $$(".item").forEach(r=>r.setAttribute("aria-selected",+r.dataset.x===x));
   if(scroll)$$(".item")[x]?.scrollIntoView({block:"nearest"});
   const it=S.items[x];renderDetail();$("#detail").classList.add("open");watch(it);

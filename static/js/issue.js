@@ -44,8 +44,10 @@ function renderDetail(){
   if(!it){box.innerHTML=`<div class="ph"><b>Select an issue</b>Its case file and related pull requests open here.</div>`;return}
   const ts=S.viewTs[it.number],kk=jk("issue",it.number),r=S.reports["issue"+it.number+(ts?"@"+ts:"")]||{},R=r.report,b=busy("issue",it.number),j=S.jobs[kk];
   const showLive=b||j?.status==="error";
-  let h=`<div class="dwrap"><div class="dhead"><div class="dtop">
-    <button class="btn sm back" id="back">Back to list</button>
+  const split=innerWidth>=1100&&it.related.length>0;   // wide screen with PRs: issue left, PR right
+  if(split&&S.tab==="prs")S.tab="analysis";
+  let h=`<div class="dwrap${split?" split":""}"><div class="dcol"><div class="dhead"><div class="dtop">
+    <button class="btn sm back" id="back">← Back to issues</button>
     <h2>${esc(it.title)}</h2>
     <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${it.number} on GitHub</a></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
@@ -57,9 +59,9 @@ function renderDetail(){
     ${showLive?'<div id="live"></div>':""}
     <div class="tabs" role="tablist"><button class="tab" role="tab" data-t="analysis" aria-selected="${S.tab==="analysis"}">Analysis</button>
     <button class="tab" role="tab" data-t="chat" aria-selected="${S.tab==="chat"}">Chat${chatBusy("issue",it.number)?'<span class="spin" style="margin-left:6px"></span>':(()=>{const c=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;return c?`<span class="ct">${c}</span>`:""})()}</button>
-    <button class="tab" role="tab" data-t="prs" aria-selected="${S.tab==="prs"}">Related PRs<span class="ct">${it.related.length}</span></button></div>`;
+    ${split?"":`<button class="tab" role="tab" data-t="prs" aria-selected="${S.tab==="prs"}">Related PRs<span class="ct">${it.related.length}</span></button>`}</div>`;
   h+=S.tab==="analysis"?staleHTML(it,r)+analysisHTML(it,R,r,b):S.tab==="chat"?(R&&r.meta?.session_id?chatHTML("issue",it.number,R,r.meta,true):`<div class="panel"><div class="ph"><b>Chat is not available yet</b>Analyze the issue first. The chat continues that same Claude session.</div></div>`):prsHTML(it);
-  box.innerHTML=h+"</div>";
+  box.innerHTML=h+"</div>"+(split?`<div class="dcol dpr">${splitPrHTML(it)}</div>`:"")+"</div>";
   $("#go")?.addEventListener("click",()=>analyze("issue",it.number));
   $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
@@ -77,7 +79,7 @@ function renderDetail(){
   $$("[data-rc]").forEach(t=>t.onclick=()=>resumeChat("pr",+t.dataset.rc));
   $("#cpt")?.addEventListener("click",()=>navigator.clipboard.writeText(R.failing_test.code).then(()=>toast("Test copied")));
   $("#cpr")?.addEventListener("click",()=>navigator.clipboard.writeText(R.reply_draft).then(()=>toast("Reply copied")));
-  $("#back")?.addEventListener("click",()=>box.classList.remove("open"));
+  $("#back")?.addEventListener("click",showGrid);
   $$("[data-t]").forEach(t=>t.onclick=()=>{S.tab=t.dataset.t;if(S.tab==="prs")S.prView=null;renderDetail()});
   $$(".ch-body").forEach(c=>c.scrollTop=c.scrollHeight);
   $$("[data-pr]").forEach(t=>t.onclick=()=>analyze("pr",+t.dataset.pr,t.dataset.same?it.number:null));

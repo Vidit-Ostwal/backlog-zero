@@ -111,3 +111,39 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 .lvn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lvt{color:var(--mute);font-size:12px;white-space:nowrap}
 .xs{width:22px;height:22px;border:0;border-radius:6px;background:none;color:var(--mute);display:grid;place-items:center;flex:none}.xs:hover{background:var(--badbg);color:var(--bad)}
 .lvsub{margin:8px 8px 3px;color:var(--mute);font-size:12px;font-weight:600}.lvfoot{margin:6px 8px 0;color:var(--mute);font-size:11.5px;line-height:1.4}
+
+/* ===== Two screens: a card grid of issues, then one issue filling the window ===== */
+.psz{display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:13px}
+.lf .psz{margin-left:auto}.lf .info{margin-left:0}
+.dwrap.split{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
+.split .dcol{min-width:0}
+.split .dpr{position:sticky;top:0;max-height:100vh;overflow:auto;padding-bottom:30px}
+.prsw{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.prsw .btn{gap:6px}.prsw .btn[aria-selected=true]{background:var(--accentbg);border-color:var(--accent);color:var(--accent)}
+@media(min-width:821px){
+  .app{grid-template-columns:var(--w-side) 6px minmax(0,1fr);grid-template-areas:"side g1 list"}
+  .app .gutter.g2,.app .detail{display:none}
+  .app.screen-detail{grid-template-areas:"side g1 detail"}
+  .app.screen-detail .listpane{display:none}
+  .app.screen-detail .detail{display:block}
+  .app .back{display:inline-flex}
+  .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;padding:18px 20px;align-content:start}
+  .items>.item{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px;box-shadow:var(--shadow);transition:border-color .12s,transform .12s}
+  .items>.item:hover{border-color:var(--accent);background:var(--surface);transform:translateY(-1px)}
+  .items>.item[aria-selected=true]{background:var(--surface)}.items>.item[aria-selected=true]::before{display:none}
+  .items>.item .tt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+  .items>.item .t1{align-items:flex-start}
+  .items>.item .t2{flex-wrap:wrap;margin-top:12px}
+  .items>.pinbar,.items>.pltags,.items>.empty,.items>.error{grid-column:1/-1}
+  .lh{padding:14px 20px}
+  .lf{padding:10px 20px}
+}
+@media(max-width:1099px){.split{display:block}}
+
+/* A finished issue drops off the grid; its replacement rises in. */
+.items.dropping{overflow:hidden}
+.item.drop{position:relative;z-index:5;pointer-events:none;animation:cardDrop .56s cubic-bezier(.55,0,.85,.4) forwards}
+.item.enter{animation:cardIn .45s ease-out both}
+@keyframes cardDrop{0%{transform:none;opacity:1}22%{transform:translateY(-10px) rotate(-1.5deg);opacity:1}100%{transform:translateY(70vh) rotate(8deg);opacity:0}}
+@keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.item.drop,.item.enter{animation-duration:.01s}}

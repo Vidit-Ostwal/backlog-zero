@@ -57,7 +57,7 @@ async function closeIssue(it,R){
   if(!r)return;
   try{await runSteps(`issue:${it.number}:close`,[["Closing",async()=>{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text})}]],"Issue closed");
     pollEvents();loadActions();
-    const i=S.items.indexOf(it);if(i>=0){S.items.splice(i,1);S.total=Math.max(0,S.total-1);renderList();S.sel=-1;if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}
+    retire(it);
   }catch(e){toast(e.message)}
 }
 // A line for the confirmation windows when CI is not green. It warns; it does not block.
@@ -222,7 +222,7 @@ async function showPlanner(tag){
   const got=await Promise.all(ents.map(([n])=>api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${n}`).catch(()=>null)));
   if(seq!==S.seq)return;
   Object.assign(S,{items:got.filter(Boolean),total:got.filter(Boolean).length,hasNext:false,page:0,cursors:[null],loading:false});
-  renderList();if(innerWidth>820&&S.items.length)select(0);else renderDetail();
+  renderList();showGrid();
 }
 function showIssues(){S.mode="issues";S.planTag="";load(true)}
 async function setAside(it){
@@ -238,6 +238,6 @@ async function savePlan(it,tag,note){
   try{const d=await post("/api/planner",{repo:repo(),number:it.number,tag,note});S.plan[repo()]=d.entries;$("#plCount").textContent=Object.keys(d.entries).length||""}catch(e){toast(e.message);return}
   const i=S.items.indexOf(it);
   const leaves=S.mode==="planner"?!tag:!!tag;   // it moves to the other tab
-  if(leaves&&i>=0){S.items.splice(i,1);if(S.mode==="issues")S.total=Math.max(0,S.total-1);S.sel=-1;renderList();if(S.items.length)select(Math.min(i,S.items.length-1));else renderDetail()}
+  if(leaves&&i>=0)retire(it);
   else{renderList();renderDetail()}
 }

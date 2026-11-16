@@ -4,6 +4,8 @@ $("#repo").onchange=()=>{$("#repo").title=$("#repo").value;S.reports={};loadActi
 let qt;$("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>load(true),350)};
 $("#sort").onchange=()=>load(true);
 $("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner").onclick=()=>{if(S.mode!=="planner"||S.planTag)showPlanner("")};
+try{S.size=+localStorage.pageSize||9}catch{}
+$("#psize").value=S.size;$("#psize").onchange=()=>{S.size=+$("#psize").value;try{localStorage.pageSize=S.size}catch{}load(true)};
 $("#next").onclick=()=>go(1);$("#prev").onclick=()=>go(-1);
 $("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const pt=e.target.closest("[data-pltag]");if(pt){showPlanner(pt.dataset.pltag);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
 $("#items").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.classList.contains("item"))select(+e.target.dataset.x)});
@@ -12,7 +14,7 @@ document.addEventListener("keydown",e=>{
   if(e.target.matches("input,select,textarea")){if(e.key==="Escape")e.target.blur();return}
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key;
-  if(k==="Escape"){$("#imod").classList.remove("on");$("#npanel").classList.remove("on");$(".app").classList.remove("drawer");$("#umod").classList.remove("on");$("#hbox").classList.remove("on");$("#detail").classList.remove("open")}
+  if(k==="Escape"){const ov=document.querySelector(".modal.on,.npanel.on,.helpbox.on,.app.drawer");$("#imod").classList.remove("on");$("#npanel").classList.remove("on");$(".app").classList.remove("drawer");$("#umod").classList.remove("on");$("#hbox").classList.remove("on");$("#detail").classList.remove("open");if(!ov&&S.sel>=0)showGrid()}
   else if(k==="j")select(Math.min(S.sel+1,S.items.length-1),true);
   else if(k==="k")select(Math.max(S.sel-1,0),true);
   else if(k==="a"&&S.sel>=0){const i=S.items[S.sel];if(!busy("issue",i.number))analyze("issue",i.number)}
