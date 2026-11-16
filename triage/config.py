@@ -99,7 +99,9 @@ CI_POLL_MIN = env_int("TRIAGE_CI_POLL_MIN", 5)                    # how often re
 SYNC_EVERY_MIN = env_int("TRIAGE_SYNC_EVERY_MIN", 30)            # background clone sync and sweep interval
 
 # ---------- server and storage ----------
-HOST = env("TRIAGE_HOST", "127.0.0.1")
+# true = listen on 0.0.0.0 so other devices on the same network can open the app. Otherwise only this machine can.
+ACCEPT_OUTSIDE_REQUESTS = env("TRIAGE_ACCEPT_OUTSIDE_REQUESTS", "false").strip().lower() in ("1", "true", "yes", "on")
+HOST = "0.0.0.0" if ACCEPT_OUTSIDE_REQUESTS else env("TRIAGE_HOST", "127.0.0.1")
 PORT = env_int("TRIAGE_PORT", env_int("PORT", 8765))
 DATA = Path(env("TRIAGE_DATA_DIR", str(ROOT / "data")))          # reports, history, chats, usage ledger, audit log
 WORK = Path(env("TRIAGE_WORK_DIR", str(ROOT / "work")))          # the repository clone and temporary checkouts

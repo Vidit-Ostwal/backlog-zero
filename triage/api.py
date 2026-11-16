@@ -7,7 +7,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from .analysis import analyze, chat_run, refresh_report
-from .config import (APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
+from .config import (ACCEPT_OUTSIDE_REQUESTS, APPROVE_CI, APP_NAME, APP_TAGLINE, BUDGET, DEFAULT_REPO, GATE_LIMIT, HOST, PAGE_SIZE, PARALLEL, PORT, PROJECT_NAME, REPO_RE, REQUIRED_TOOLS, ROOT,
                      SUGGEST_LABELS)
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
@@ -398,4 +398,6 @@ def main():
     threading.Thread(target=live.reaper, daemon=True).start()  # closes chat sessions that sat idle too long
     threading.Thread(target=sweeper, daemon=True).start()  # first pass now, then every SYNC_EVERY_MIN minutes
     print(f"{APP_NAME} running at http://{HOST}:{PORT}  (repo: {DEFAULT_REPO})")
+    if ACCEPT_OUTSIDE_REQUESTS:
+        print("Open to other devices on this network: use http://<this machine's IP>:%d. Setup stays limited to this machine." % PORT)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
