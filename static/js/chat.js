@@ -5,7 +5,7 @@ const SUGG={issue:["Check that the failing test is valid","Try to reproduce it a
 const NS_ICON={review_pr:"pr",validate_test:"check",investigate:"search",close:"x",reply:"comment",post_review:"flag",other:"play"};
 const chatBusy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)+"__chat"]?.status);
 const sidOf=(kind,n)=>{const ts=kind==="issue"?S.viewTs[n]:null;return S.reports[kind+n+(ts?"@"+ts:"")]?.meta?.session_id};
-function nextChips(kind,n,R){return((R&&R.next_steps)||[]).map((x,i)=>kind==="pr"&&x.kind==="post_review"?"":`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}
+function nextChips(kind,n,R,skip){return((R&&R.next_steps)||[]).map((x,i)=>(kind==="pr"&&x.kind==="post_review")||(skip||[]).includes(x.kind)?"":`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}
 function nextHTML(kind,n,R){
   const st=(R&&R.next_steps)||[];if(!st.length)return"";
   return `<div class="next"><div class="nh">What next?</div><div class="nchips">${st.map((x,i)=>`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}</div></div>`;

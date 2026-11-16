@@ -121,7 +121,7 @@ function changedBanner(p,r2){
   if(c.baseMoved)parts.push(`${esc(c.cur.base)} has moved (reviewed <code>${esc(c.rv.base)}</code>, now <code>${esc(c.cur.base_sha.slice(0,9))}</code>).`);
   const hasSess=!!S.reports["issue"+S.items[S.sel]?.number]?.meta?.session_id;
   return `<div class="oldban" style="margin-top:12px"><button class="xbtn" data-dismiss="${esc(bannerKey(p,c))}" aria-label="Hide this notice" title="Hide this notice. It comes back if the commits change again.">${ic("x",14)}</button><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
-    <div class="vact"><button class="btn primary" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Continue the issue's Claude session":"Analyze the issue first"}">Re-run in issue session</button><button class="btn" data-pr="${p.number}">Re-run in new session</button></div></div></div>`;
+    <div class="vact">${hasSess?`<button class="btn primary" data-pr="${p.number}" data-same="1" title="Continue the issue's Claude session">Re-run in issue session</button>`:""}<button class="btn${hasSess?"":" primary"}" data-pr="${p.number}">Re-run in new session</button></div></div></div>`;
 }
 function rebaseBanner(p,r2){   // what the app did before the review: the branch state against the latest base branch
   const r=r2?.meta?.rebase;if(!r)return"";
@@ -190,6 +190,7 @@ function decisionHTML(p,pr,open,done,bi){
       ${abtn(`pr:${p.number}:request_changes`,"Request changes",`data-rv="request_changes" data-p="${p.number}"`,pri("request_changes"),"Ask the author for changes")}
       <details class="more up" id="moreApprove"><summary class="btn" title="Other ways to approve">Other ways to approve \u25be</summary><div class="menu">
         ${abtn(`pr:${p.number}:now`,"Approve and merge",`data-decide="now:${p.number}" ${nowOff}`,"",nowWhy)}
+        ${nowOff?`<div class="mnote">${esc(nowWhy)}</div>`:""}
         ${abtn(`pr:${p.number}:approve`,"Approve only",`data-decide="approve:${p.number}" ${off}`,"",why||"Approve on GitHub and leave the merge to someone else")}</div></details>
       ${pr?.verdict==="close"?abtn(`pr:${p.number}:close`,"Close PR on GitHub",`data-closepr="${p.number}"`,"primary"):""}
       ${held>0&&CFG.approve_ci?abtn(`pr:${p.number}:wf`,"Approve workflow runs only",`data-wf="${p.number}"`,"","Only let CI run, without approving the PR"):""}
@@ -203,10 +204,10 @@ const rulingMeta=(p,r2)=>`${decBdg(p.decision)}${branchBdg(p)}`;
 function prReviewHTML(it,p){
   const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
-  const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':`<button class="btn${pr?"":" primary"}" data-pr="${p.number}" data-same="1" ${hasSess?"":"disabled"} title="${hasSess?"Resume the issue's Claude session. It already knows the root cause and the failing test.":"Analyze the issue first"}">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button>${pr?"":`<button class="btn" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">Review in new session</button>`}`):"";
+  const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':(hasSess?`<button class="btn${pr?"":" primary"}" data-pr="${p.number}" data-same="1" title="Resume the issue's Claude session. It already knows the root cause and the failing test.">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button>`:"")+(pr&&hasSess?"":`<button class="btn${hasSess?"":" primary"}" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${ic("play",14)}${pr?"Redo in new session":"Review in new session"}</button>`)):"";
   const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
   // After a review, redoing it is rare: the second way to redo it and the Terminal live in a menu.
-  const more=pr&&open&&!b?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button data-pr="${p.number}">${ic("play",14)}Redo in new session</button>${r2?.meta?.session_id?`<button data-rc="${p.number}">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:"";
+  const more=pr&&open&&!b&&(hasSess||r2?.meta?.session_id)?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu">${hasSess?`<button data-pr="${p.number}">${ic("play",14)}Redo in new session</button>`:""}${r2?.meta?.session_id?`<button data-rc="${p.number}">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:"";
   const bi=S.branch[p.number],reviewed=!!pr?.minimal;
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>

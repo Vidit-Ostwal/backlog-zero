@@ -52,8 +52,8 @@ async function runSteps(key,steps,doneLabel){
 const post=(path,body)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 async function closeIssue(it,R){
   const r=await actionModal({title:`Close issue #${it.number}`,intro:`This closes the issue on GitHub as ${S.user||"you"} and posts the comment below. Edit it first if you like.`,
-    reasons:[["not_planned","Not planned"],["duplicate","Duplicate"],["completed","Completed"]],reason:R.close_reason&&R.close_reason!=="none"?R.close_reason:"not_planned",
-    label:"Closing comment",optional:true,text:R.reply_draft||"",confirm:"Close issue"});
+    reasons:[["not_planned","Not planned"],["duplicate","Duplicate"],["completed","Completed"]],reason:closeReason(R),
+    label:"Closing comment: say why",optional:false,text:closeText(it,R),confirm:"Close issue"});
   if(!r)return;
   try{await runSteps(`issue:${it.number}:close`,[["Closing",async()=>{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text})}]],"Issue closed");
     pollEvents();loadActions();

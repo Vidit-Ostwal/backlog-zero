@@ -64,6 +64,10 @@ function renderDetail(){
   $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
   $("#closeIssue")?.addEventListener("click",()=>closeIssue(it,R));
+  $("#decChat")?.addEventListener("click",()=>{S.tab="chat";renderDetail();$("#ci-issue"+it.number)?.focus()});
+  $("#decReview")?.addEventListener("click",()=>{const t=+$("#decReview").dataset.pr;S.tab="prs";S.prView=t;loadFeedback(t);loadBranch(t);loadCI(t);loadCIAuto();
+    if(S.reports["pr"+t]?.report){loadChat("pr",t);renderDetail();$("#detail").scrollTo(0,0)}
+    else analyze("pr",t,r.meta?.session_id?it.number:null)});   // reviewed inside this issue's own Claude session
   $("#reanalyze")?.addEventListener("click",()=>analyze("issue",it.number));
   $$("[data-wf]").forEach(t=>t.onclick=()=>approveWorkflows(+t.dataset.wf));
   $$("[data-rv]").forEach(t=>t.onclick=()=>postReview(+t.dataset.p,t.dataset.rv));
@@ -104,19 +108,42 @@ function analysisHTML(it,R,r,b){
     (R.duplicate_of||[]).length?bdg("Duplicate of "+R.duplicate_of.map(n=>"#"+n).join(", "),"warn"):""].filter(Boolean).join("");
   const facts=[["Impact",R.impact],["Workaround",R.workaround&&!/^(none|n\/a|no workaround)/i.test(R.workaround.trim())?R.workaround:""],["Owner",R.owner],
     ["Demand",it.comments+(it.reactions||0)>0?`${it.comments} comments, ${it.reactions||0} reactions`:""]].filter(f=>f[1]);
-  const next=R.next_steps||[],hasCloseChip=next.some(x=>x.kind==="close");
-  const closeBtn=!hasCloseChip&&(R.verdict==="close"||(R.close_reason&&R.close_reason!=="none"))?`${abtn(`issue:${it.number}:close`,"Close issue on GitHub",'id="closeIssue"',"primary")}`:"";
   const relNote=R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?`<p style="margin-top:6px"><b>${REL[R.relevance.verdict]}.</b> ${esc(R.relevance.note)}</p>`:"";
-  return `<div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p>${R.confidence&&R.confidence!=="high"?`<p style="color:var(--ink2);margin-top:4px;font-size:13px">${esc(R.confidence[0].toUpperCase()+R.confidence.slice(1))} confidence.</p>`:""}${relNote}
-    ${closeBtn||next.length?`<div class="vact">${closeBtn}${nextChips("issue",it.number,R)}</div>`:""}</div></div>
+  return `<div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p>${R.confidence&&R.confidence!=="high"?`<p style="color:var(--ink2);margin-top:4px;font-size:13px">${esc(R.confidence[0].toUpperCase()+R.confidence.slice(1))} confidence.</p>`:""}${relNote}</div></div>
   ${labelsHTML("issue",it.number,R,it.labels)}
   <div class="card"><p class="tldr">${mdLite(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${mdLite(f[1])}</dd>`).join("")}</dl></div>
   ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,!rp.length&&!it.related.some(p=>p.state==="OPEN"))}
   ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,!!ft.code)}
   ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${VT[v]}</span>`:""})()}</p>`).join(""),true):""}
   ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
-  ${R.reply_draft?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
-  ${histHTML(it,r)}${costHTML(m)}`;
+  ${R.reply_draft&&R.verdict!=="close"?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
+  ${histHTML(it,r)}${issueDecisionHTML(it,R,r)}${costHTML(m)}`;
+}
+
+// "Your decision" for an issue: review its PR, talk it through with Claude, or close it with a comment that says why.
+const CLOSE_WHY={not_planned:"not planned",completed:"already fixed",duplicate:"a duplicate"};
+const closeReason=R=>R.close_reason&&R.close_reason!=="none"?R.close_reason:"not_planned";
+function closeText(it,R){
+  if(R.verdict==="close"&&R.reply_draft)return R.reply_draft;
+  const why=closeReason(R)==="duplicate"&&(R.duplicate_of||[]).length?`a duplicate of ${R.duplicate_of.map(n=>"#"+n).join(", ")}`:CLOSE_WHY[closeReason(R)];
+  return `Thanks for the report, @${it.author}. I'm closing this as ${why}.${R.verdict==="close"&&R.verdict_reason?" "+R.verdict_reason:""}`;
+}
+function issueDecisionHTML(it,R,r){
+  if(it.state==="CLOSED"||planOf()[it.number])return"";
+  const tgt=((R.next_steps||[]).find(x=>x.kind==="review_pr"&&x.target)||{}).target||(it.related.find(p=>p.state==="OPEN")||{}).number;
+  const reviewed=!!(tgt&&S.reports["pr"+tgt]?.report),working=tgt&&busy("pr",tgt);
+  const rec=R.verdict,fixing=["merge","needs_changes"].includes(rec),closing=rec==="close";
+  const chatN=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;
+  const prBtn=tgt?`<button class="btn${fixing&&!closing?" primary":""}" id="decReview" data-pr="${tgt}" ${working?"disabled":""}>${working?'<span class="spin"></span>Reviewing':ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>`:"";
+  const why=closing?`Claude suggests closing this as ${CLOSE_WHY[closeReason(R)]}. The comment below explains why and is posted when you confirm.`
+    :`Closing posts a comment. This one only names the reason, so add a sentence on why before you confirm.`;
+  const ask=nextChips("issue",it.number,R,["review_pr","close"]);
+  return `<section class="decide" id="decide"><h3>Your decision</h3>
+    <div class="dacts">${prBtn}<button class="btn" id="decChat">${ic("comment",14)}Chat with Claude about this${chatN?` (${chatN})`:""}</button>
+      ${abtn(`issue:${it.number}:close`,"Close issue with a comment",'id="closeIssue"',closing?"primary":"","Close it on GitHub. You choose the reason and edit the comment first.")}</div>
+    ${ask?`<div class="dnext"><span class="mut">Or ask Claude to:</span>${ask}</div>`:""}
+    <details class="dcom"><summary>Closing comment that will be posted</summary><p class="mut" style="margin-top:6px">${esc(why)}</p><p>${esc(closeText(it,R))}</p></details>
+  </section>`;
 }
 function legacyHTML(it,R,r){
   const m=r.meta,vc=R.verdict,rp=R.related_prs||[];
