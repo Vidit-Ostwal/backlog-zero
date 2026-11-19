@@ -109,7 +109,8 @@ async function topUp(){
   const seq=S.seq,fresh=new Set();
   while(S.items.length+fresh.size<S.size&&S.hasNext&&seq===S.seq){
     const need=S.size-S.items.length-fresh.size,p=query();p.set("after",S.endCursor);p.set("size",need);
-    let r;try{r=await api("/api/list?"+p)}catch{break}
+    let r;for(let t=0;t<3&&!r;t++){try{r=await api("/api/list?"+p)}catch{await wait(1200)}}   // GitHub answers 502 now and then
+    if(!r)break;
     if(seq!==S.seq)return;
     const have=new Set(S.items.map(x=>x.number)),add=r.items.filter(x=>!planOf()[x.number]&&!have.has(x.number));
     S.items.push(...add);add.forEach(x=>fresh.add(x.number));S.hasNext=r.hasNext;S.endCursor=r.endCursor;
