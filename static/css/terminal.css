@@ -1,0 +1,70 @@
+/* The terminal drawer: slides in from the right edge, dark in both themes, monospace. */
+:root{--termw:min(580px,100vw);--tbg:#0b0e14;--tbg2:#10141c;--tfg:#d6deeb;--tdim:#7f8a9d;--tline:#1d2430;--tgreen:#5fd38d;--tblue:#7aa2ff;--tred:#ff8a80;--tamber:#f0b544}
+.term{position:fixed;top:0;right:0;bottom:0;width:var(--termw);z-index:45;background:var(--tbg);color:var(--tfg);display:flex;flex-direction:column;
+  border-left:1px solid var(--tline);box-shadow:-12px 0 40px rgba(0,0,0,.28);transform:translateX(104%);visibility:hidden;
+  transition:transform .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.term.open{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.2,.8,.2,1),visibility 0s}
+@media(prefers-reduced-motion:reduce){.term,.term.open,.termtab{transition:none}}
+.termtab{position:fixed;top:42%;right:0;z-index:46;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 7px;border:1px solid var(--tline);border-right:0;
+  border-radius:10px 0 0 10px;background:var(--tbg);color:var(--tfg);cursor:pointer;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  box-shadow:-4px 0 14px rgba(0,0,0,.18);transition:right .26s cubic-bezier(.2,.8,.2,1),background .12s}
+.termtab[hidden]{display:none}
+.termtab:hover{background:var(--tbg2)}
+.termtab .tg{color:var(--tgreen);font-weight:700;font-size:13px}
+.termtab .tl{writing-mode:vertical-rl;font-size:12px;letter-spacing:.08em;color:var(--tdim)}
+.termtab.open{right:var(--termw)}
+@media(max-width:640px){.termtab.open{right:0;opacity:0;pointer-events:none}}
+/* header */
+.tm-h{display:flex;align-items:center;gap:10px;padding:10px 60px 10px 14px;white-space:nowrap;background:var(--tbg2);border-bottom:1px solid var(--tline);flex:none}
+.tm-g{color:var(--tgreen);font-weight:700}.tm-h b{font-weight:600}.tm-w{color:var(--tdim)}
+.tm-s .sesschip{color:var(--tgreen);font-size:12px}
+.tm-b{display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--tline);color:var(--tdim);border-radius:6px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer}
+.tm-b:hover:not(:disabled){color:var(--tfg);border-color:var(--tdim)}.tm-b:disabled{opacity:.45;cursor:not-allowed}
+.tm-x{display:grid;place-items:center;width:26px;height:26px;background:none;border:0;border-radius:6px;color:var(--tdim);cursor:pointer}.tm-x:hover{background:var(--tline);color:var(--tfg)}
+/* the chat inside, skinned as a terminal */
+.term .chat{display:flex;flex-direction:column;flex:1;min-height:0;background:none;border:0;border-radius:0;box-shadow:none}
+.term .ch-h{display:none}
+.term .ch-body{flex:1;max-height:none;height:auto;min-height:0;padding:14px 16px;gap:12px;overflow:auto;background:none}
+.term .ch-empty{color:var(--tdim);text-align:left;padding:0}
+.term .ch-empty::before{content:"$ ";color:var(--tgreen)}
+.term .msg{max-width:none;padding:0;border:0;border-radius:0;background:none;color:var(--tfg);font-size:13px;line-height:1.55;white-space:pre-wrap}
+.term .msg.user{align-self:stretch;color:var(--tfg)}
+.term .msg.user::before{content:"\203a  ";color:var(--tgreen);font-weight:700}
+.term .msg.bot{align-self:stretch;padding-left:16px;border-left:2px solid var(--tline)}
+.term .msg.err{align-self:stretch;color:var(--tred)}.term .msg.err::before{content:"! ";font-weight:700}
+.term .msg .mm{color:var(--tdim);font-size:11.5px;margin-top:6px}
+.term .msg code,.term .msg pre{background:var(--tbg2);color:var(--tfg);border-radius:4px}.term .msg pre{padding:8px 10px;overflow:auto;border:1px solid var(--tline)}
+.term .tl-from{color:var(--tamber);margin-right:8px}
+.term .tl-ev{align-self:stretch;background:none;border:0;border-radius:0;padding:0;margin:2px 0;color:var(--tdim);font:inherit;font-size:12px;text-align:left;cursor:pointer;gap:8px}
+.term .tl-ev::before{content:"\25cf";color:var(--tblue)}.term .tl-ev:hover{color:var(--tfg)}.term .tl-ev b{font-weight:500}.term .tl-ev .i{display:none}
+.term .tl-ev .vchip{background:none;border:1px solid var(--tline);color:var(--tdim)}
+/* live steps while Claude works */
+.term .live{background:none;border:0;border-top:1px solid var(--tline);border-radius:0;margin:0;padding:8px 16px;color:var(--tdim);max-height:210px;overflow:auto;font-size:12px}
+.term .live .lv-h{color:var(--tfg)}.term .live .feed .fe{color:var(--tdim)}.term .live .ft{color:var(--tdim)}
+.term .live *{border-color:var(--tline)!important}
+.term .ch-note{color:var(--tdim);padding:6px 16px}
+/* rules and suggestions */
+.term .rules{padding:0 16px}.term .rbox{background:var(--tbg2);border:1px solid var(--tline);color:var(--tfg);border-radius:8px}
+.term .rbox .mut,.term .rbox .btn{color:var(--tdim)}
+.term .ch-sugg{padding:8px 16px 0;gap:6px;flex:none}
+.term .nchip{background:none;border:1px solid var(--tline);color:var(--tdim);border-radius:6px;font:inherit;font-size:12px}
+.term .nchip:hover:not(:disabled){color:var(--tfg);border-color:var(--tdim)}
+/* the prompt line */
+.term .ch-in{padding:10px 16px 16px;align-items:flex-start;gap:8px;flex:none;border-top:1px solid var(--tline);margin-top:10px}
+.term .ch-in::before{content:"\203a";color:var(--tgreen);font-weight:700;line-height:1.55;margin-top:1px}
+.term .ch-in textarea{background:none;border:0;outline:0;color:var(--tfg);font:inherit;font-size:13px;line-height:1.55;resize:none;padding:0;min-height:22px;box-shadow:none}
+.term .ch-in textarea::placeholder{color:var(--tdim)}
+.term .ch-in .btn{background:none;border:1px solid var(--tline);color:var(--tdim);font:inherit;font-size:12px;padding:3px 10px;border-radius:6px}
+.term .ch-in .btn:hover:not(:disabled){color:var(--tfg);border-color:var(--tdim)}
+.term .spin{border-color:var(--tline);border-top-color:var(--tgreen)}
+.term ::-webkit-scrollbar{width:10px}.term ::-webkit-scrollbar-thumb{background:var(--tline);border-radius:6px}
+.tm-h>*{flex:none}.tm-h .sp{flex:1;min-width:0}.tm-s{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:640px){.tm-b{padding:3px 7px}.tm-h .tm-w{display:none}}
+
+/* formatted replies in the terminal */
+.term .msg.bot{white-space:normal}
+.term .msg .md a{color:var(--tblue)}.term .msg .md code{background:var(--tbg2)}
+.term .cb{background:var(--tbg2);border-color:var(--tline)}.term .cb-h{border-color:var(--tline);color:var(--tdim)}
+.term .cb pre{border:0;background:none}
+.term .cpy{color:var(--tdim)}.term .cpy:hover{background:var(--tline);color:var(--tfg)}
+.term .msg .mt{color:var(--tdim)}.term .msg.user .mt{color:var(--tdim)}

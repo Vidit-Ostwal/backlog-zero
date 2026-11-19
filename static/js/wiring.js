@@ -22,20 +22,20 @@ document.addEventListener("keydown",e=>{
   if(k==="j")select(open?Math.min(S.sel+1,S.items.length-1):Math.min(last+1,S.items.length-1),true);
   else if(k==="k")select(open?Math.max(S.sel-1,0):last>0?last-1:0,true);
   else if(k==="a"&&open&&!(S.tab==="prs"&&S.prView)){if(!busy("issue",it.number))analyze("issue",it.number)}
-  else if(k==="t"&&open){const tabs=innerWidth>=1100&&it.related.length?["analysis","chat"]:it.related.length?["analysis","prs","chat"]:["analysis","chat"];
-    S.tab=tabs[(tabs.indexOf(S.tab)+1)%tabs.length];if(S.tab==="prs")S.prView=null;renderDetail()}
+  else if(k==="t"&&open&&it.related.length&&!(innerWidth>=1100)){S.tab=S.tab==="prs"?"analysis":"prs";if(S.tab==="prs")S.prView=null;renderDetail()}
+  else if(k==="c"&&open)toggleTerm();
   else if(k==="o"&&open)window.open(it.url,"_blank","noopener");
   else if(k==="n"&&!detailOpen()&&!$("#next").disabled)go(1);else if(k==="p"&&!detailOpen()&&!$("#prev").disabled)go(-1);
   else if(k==="/"){e.preventDefault();$("#q").focus()}
   else if(k==="?")$("#hbox").classList.add("on");
 });
 const anyOverlay=()=>!!document.querySelector(".modal.on,.npanel.on,.helpbox.on,.app.drawer")||!$("#ob").hidden;
-function closeOverlays(){["#imod","#umod","#rmod","#npanel","#hbox"].forEach(s=>$(s).classList.remove("on"));$(".app").classList.remove("drawer");if($("#gmod").classList.contains("on"))$("#gno")?.click()}
+function closeOverlays(){if(typeof closeTerm==="function")closeTerm();["#imod","#umod","#rmod","#npanel","#hbox"].forEach(s=>$(s).classList.remove("on"));$(".app").classList.remove("drawer");if($("#gmod").classList.contains("on"))$("#gno")?.click()}
 $("#theme").onclick=()=>{const d=document.documentElement,dark=(d.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark";d.dataset.theme=dark?"light":"dark";try{localStorage.theme=d.dataset.theme}catch{}};
 try{if(localStorage.theme)document.documentElement.dataset.theme=localStorage.theme}catch{}
 
 $("#detail").addEventListener("click",e=>{
-  const t=e.target.closest("[data-tl],[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict],[data-dismiss],[data-rules],[data-rulesopen],[data-rulesrm]");if(!t)return;
+  const t=e.target.closest("[data-tl],[data-ns],[data-send],[data-sugg],[data-chat-update],[data-chat-term],[data-chat-toggle],[data-term],[data-openpr],[data-prback],[data-upd],[data-decide],[data-ci],[data-ciauto],[data-addlabel],[data-closepr],[data-conflict],[data-dismiss],[data-rules],[data-rulesopen],[data-rulesrm]");if(!t)return;
   const d=t.dataset,sp=v=>{const a=v.split(":");return [a[0],+a[1],+a[2]]};
   if(d.tl){S.tab="analysis";S.prView=null;renderDetail();$("#detail").scrollTo(0,0)}
   else if(d.ns){const [k,n,i]=sp(d.ns);nextStep(k,n,i)}
@@ -56,6 +56,7 @@ $("#detail").addEventListener("click",e=>{
   else if(d.closepr){closePr(+d.closepr)}
   else if(d.conflict){sendConflictNote(+d.conflict)}
   else if(d.addlabel){const a=d.addlabel.split(":");addLabel(a[0],+a[1],a.slice(2).join(":"))}
+  else if(d.term){openTerm()}
   else if(d.chatToggle){const [k,n]=sp(d.chatToggle);S.chatOpen[k+n]=!S.chatOpen[k+n];if(S.chatOpen[k+n])loadChat(k,n);renderDetail()}
 });
 $("#detail").addEventListener("input",e=>{const t=e.target;if(t.matches("textarea[id^=ci-]"))S.draft[t.id.slice(3)]=t.value});
@@ -84,7 +85,7 @@ $("#dnHome").onclick=goHome;$("#dnSide").onclick=()=>$("#tside").click();$("#dnP
 /* ----- the address bar: #/ grid, #/planned[/tag], #/issue/<n>[/chat|/prs|/pr/<m>] ----- */
 function routeHash(){
   if(S.sel>=0&&detailOpen()){const it=S.items[S.sel];if(!it)return "#/";
-    return `#/issue/${it.number}`+(S.tab==="chat"?"/chat":S.tab==="prs"?(S.prView?`/pr/${S.prView}`:"/prs"):"")}
+    return `#/issue/${it.number}`+(S.tab==="prs"?(S.prView?`/pr/${S.prView}`:"/prs"):S.termOpen?"/chat":"")}
   return S.mode==="planner"?"#/planned"+(S.planTag?"/"+S.planTag:""):"#/";
 }
 function syncRoute(){

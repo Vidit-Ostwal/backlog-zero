@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="/static/css/ux-nav.css">
 <link rel="stylesheet" href="/static/css/ux-parity.css">
 <link rel="stylesheet" href="/static/css/ux-feedback.css">
+<link rel="stylesheet" href="/static/css/terminal.css">
 </head>
 <body>
 <div class="ob" id="ob" hidden></div>
@@ -73,12 +74,14 @@
 <div class="modal" id="imod"><div class="mbox" id="ibody"></div></div>
 <div class="modal" id="umod"><div class="mbox" id="ubody"></div></div>
 <div class="modal" id="rmod"><div class="mbox" id="rbody"></div></div>
+<button class="termtab" id="termTab" type="button" hidden aria-controls="term" aria-expanded="false" title="Talk to Claude (c)"><span class="tg">&gt;_</span><span class="tl">Terminal</span></button>
+<aside class="term" id="term" role="complementary" aria-label="Terminal: chat with Claude" aria-hidden="true"></aside>
 <div class="toast" id="toast"></div>
 <button class="bell" id="bell" aria-label="Notifications" aria-haspopup="true" title="Notifications"><span id="bellic"></span><span class="nbadge" id="nbadge" hidden>0</span></button>
 <div class="npanel" id="npanel" role="dialog" aria-label="Notifications"><div class="nph"><b>Notifications</b><span class="sp"></span><button class="btn sm" id="nclear">Clear all</button></div><div class="nlist" id="nlist"></div></div>
 <div class="nts" id="nt" aria-live="polite"></div>
 <div class="helpbox" id="hbox"><div><h3>Keyboard shortcuts</h3>
-<p><kbd>j</kbd><kbd>k</kbd> Next or previous issue (from the grid, continues after the last one you opened)</p><p><kbd>a</kbd> Analyze the open issue</p><p><kbd>t</kbd> Cycle the tabs: Analysis, Chat (and Related PRs on narrow screens)</p>
+<p><kbd>j</kbd><kbd>k</kbd> Next or previous issue (from the grid, continues after the last one you opened)</p><p><kbd>a</kbd> Analyze the open issue</p><p><kbd>t</kbd> Switch between Analysis and Related PRs (narrow screens)</p><p><kbd>c</kbd> Open or close the terminal, the chat with Claude</p>
 <p><kbd>o</kbd> Open the issue on GitHub</p><p><kbd>n</kbd><kbd>p</kbd> Older or newer page (grid)</p><p><kbd>/</kbd> Search</p><p><kbd>Esc</kbd> Close a panel; again to leave the open issue</p><p><kbd>?</kbd> Show this help</p>
 <p>Home (the logo) goes to the issue grid from anywhere and clears the search. Shortcuts pause while a panel is open.</p></div></div>
 
@@ -98,6 +101,7 @@
 <script src="/static/js/rules.js"></script>
 <script src="/static/js/sessions.js"></script>
 <script src="/static/js/wiring.js"></script>
+<script src="/static/js/terminal.js"></script>
 <script src="/static/js/panes.js"></script>
 <script src="/static/js/onboarding.js"></script>
 <script src="/static/js/init.js"></script>

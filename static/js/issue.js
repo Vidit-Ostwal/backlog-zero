@@ -21,7 +21,7 @@ function liveEl(kk){const m=kk.match(/__(issue|pr)(\d+)(__chat)?$/);if(m[3])retu
 async function pollLive(kk){
   const L=S.live[kk]||(S.live[kk]={events:[],last:0});
   try{const d=await api(`/api/job?key=${encodeURIComponent(kk)}&since=${L.last}`);
-    if(d.status){L.phase=d.phase;L.started=d.started;d.events.forEach(e=>{L.events.push(e);L.last=Math.max(L.last,e.i)});if(L.events.length>600)L.events.splice(0,100)}}catch{}
+    if(d.status){L.phase=d.phase;L.started=d.started;d.events.forEach(e=>{L.events.push(e);L.last=Math.max(L.last,e.i);L.stage=Math.max(L.stage||0,stageOf(e))});if(L.events.length>600)L.events.splice(0,100)}}catch{}
   drawLive(kk);
 }
 function livePoll(){const it=S.items[S.sel];if(!it)return;
@@ -29,6 +29,21 @@ function livePoll(){const it=S.items[S.sel];if(!it)return;
   if(chatBusy("issue",it.number))pollLive(jk("issue",it.number)+"__chat");
   it.related.forEach(p=>{if(busy("pr",p.number))pollLive(jk("pr",p.number));if(chatBusy("pr",p.number))pollLive(jk("pr",p.number)+"__chat")})}
 function watch(it){[["issue",it.number],...it.related.map(p=>["pr",p.number])].forEach(([k,n])=>{const kk=jk(k,n),j=S.jobs[kk];if(j&&j.status!=="done"&&!S.live[kk])pollLive(kk)})}
+// The session as one line of stages (a dot each) instead of the full log, which stays one click away.
+const STAGES=["Session started","Collecting","Analyzing","Writing the report","Report ready"];
+function stageOf(e){
+  if(e.kind!=="step")return 2;                                                   // reads, searches, commands: Claude is working
+  const t=e.text;
+  if(/^Report (ready|updated)/.test(t))return 4;
+  if(/^Writing the report|did not match the format/.test(t))return 3;
+  if(/^(Asking the open session|Continuing the issue|Starting a new Claude|Asking Claude to update)/.test(t))return 2;
+  if(/^Session started/.test(t))return 0;
+  return 1;                                                                      // cloning, rebasing, gate, feedback, related items
+}
+function stepperHTML(L,run,kind){
+  const cur=Math.min(L.stage||0,STAGES.length-1),names=STAGES.slice();if(kind==="pr")names[2]="Reviewing";
+  return `<ol class="stp" aria-label="Progress">${names.map((n,i)=>`<li class="stg ${i<cur||(!run&&i<=cur&&cur===4)?"done":i===cur?(run?"now":"fail"):""}"${i===cur?' aria-current="step"':""}><i></i><span>${n}</span></li>`).join("")}</ol>`;
+}
 function drawLive(kk){
   const el=liveEl(kk);if(!el)return;
   const L=S.live[kk]||{events:[]},j=S.jobs[kk]||{},run=["queued","running"].includes(j.status);
@@ -36,8 +51,16 @@ function drawLive(kk){
   const t0=L.started||j.started,sec=t0?Math.max(0,Date.now()/1000-t0):0;
   const acts=L.events.filter(e=>["run","read","search","write"].includes(e.kind)).length;
   const old=el.querySelector(".feed"),stick=!old||old.scrollHeight-old.scrollTop-old.clientHeight<40;
-  el.innerHTML=`<div class="live ${run?"":"failed"}"><div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(upd?"Updating the report\u2026":L.phase||j.phase||(chat?"Replying\u2026":"Working\u2026")):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>
-   <ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">'+(upd?"Updating the report\u2026":WAIT1)+'</span><span></span></li>'}</ol></div>`;
+  const feed=`<ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">'+(upd?"Updating the report\u2026":WAIT1)+'</span><span></span></li>'}</ol>`;
+  const head=`<div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(upd?"Updating the report\u2026":L.phase||j.phase||(chat?"Replying\u2026":"Working\u2026")):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>`;
+  if(chat){el.innerHTML=`<div class="live ${run?"":"failed"}">${head}${feed}</div>`}
+  else{const id=kk+":log",open=S.fopen[id]??!run,m=kk.match(/__(issue|pr)(\d+)$/)||[],kind=m[1],num=m[2];
+    const last=L.events[L.events.length-1],now=last?`<div class="wk-now k-${last.kind}"><span class="fi">${ic(KI[last.kind]||"dot",14)}</span><span class="ft">${esc(last.text)}</span></div>`:"";
+    const what=upd?"Updating the report":kind==="pr"?"Reviewing PR":"Analyzing issue",sub=run?(L.phase||j.phase||"Working"):(j.error||"The session stopped before the report was ready");
+    el.innerHTML=`<div class="live work ${run?"":"failed"}"><div class="wk-h"><div class="wk-t"><b>${run?`${what} #${num}`:"Session stopped"}</b><span class="wk-s">${run?'<i class="wk-dot"></i>':""}${esc(sub)}</span></div>
+      <div class="wk-m">${run?`<b class="wk-time">${fm(sec)}</b>`:""}<span>${acts} action${acts===1?"":"s"}</span></div></div>
+      ${stepperHTML(L,run,kind)}${run?now:""}
+      <details class="lvlog" ${open?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary>Session log</summary>${feed}</details></div>`}
   const f=el.querySelector(".feed");if(f&&stick)f.scrollTop=f.scrollHeight;
 }
 
@@ -49,8 +72,8 @@ function renderDetail(){
   const split=innerWidth>=1100&&it.related.length>0;   // wide screen with PRs: issue left, PR right
   if(split&&S.tab==="prs")S.tab="analysis";
   let h=`<div class="dwrap${split?" split":""}"><div class="dcol"><div class="dhead"><div class="dtop">
-    <h2>${esc(it.title)}</h2>
-    <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${it.number} on GitHub</a><span id="sessChip">${sessChip(r.meta?.session_id)}</span></div>
+    <a class="ghico" href="${esc(it.url)}" target="_blank" rel="noopener" title="Open issue #${it.number} on GitHub" aria-label="Open issue #${it.number} on GitHub">${ic("ext",16)}</a><h2>${esc(it.title)}</h2>
+    <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><span id="sessChip">${sessChip(r.meta?.session_id)}</span></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
     <div class="bar"><button class="btn${R?"":" primary"}" id="go" ${b?`disabled title="Claude is already ${j.status==="queued"?"queued to analyze":"analyzing"} this issue."`:""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${planOf()[it.number]?"":`${abtn(`issue:${it.number}:aside`,"Set aside",'id="plan"',"","Moves it to Planned for later. Nothing changes on GitHub.")}`}${S.auto&&S.auto.what==="issue"&&S.auto.n===it.number&&!R&&!b?`<span class="autorun" id="autoRun">${autoLabel()}</span>`:""}${R?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button id="cp">${ic("copy",14)}Copy as markdown</button>${r.meta?.session_id?`<button id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:""}</div>
     ${planOf()[it.number]?`<div class="oldban soft"><span><b>${esc(PLAN_TAG[planOf()[it.number].tag])}.</b> Set aside on ${esc(planOf()[it.number].ts)}${planOf()[it.number].note?`: ${esc(planOf()[it.number].note)}`:"."}</span><button class="btn sm" id="plan" title="Puts it back in your issue list">Move back to issues</button></div>`:""}
@@ -59,15 +82,14 @@ function renderDetail(){
     </div>
     ${showLive?'<div id="live"></div>':""}
     <div class="tabs" role="tablist"><button class="tab" role="tab" data-t="analysis" aria-selected="${S.tab==="analysis"}">Analysis</button>
-    <button class="tab" role="tab" data-t="chat" aria-selected="${S.tab==="chat"}">Chat${chatBusy("issue",it.number)?`<span class="spin tabspin"></span><span class="tabnote">${chatWord("issue",it.number)}</span>`:(()=>{const c=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;return c?`<span class="ct">${c}</span>`:""})()}</button>
     ${split?"":`<button class="tab" role="tab" data-t="prs" aria-selected="${S.tab==="prs"}">Related PRs<span class="ct">${it.related.length}</span></button>`}</div>`;
-  h+=S.tab==="analysis"?staleBanners(it,r)+analysisHTML(it,R,r,b):S.tab==="chat"?(R&&r.meta?.session_id?chatHTML("issue",it.number,R,r.meta,true):`<div class="panel"><div class="ph"><b>Chat is not available yet</b>${needSess("issue")}</div></div>`):prsHTML(it);
+  h+=S.tab==="analysis"?staleBanners(it,r)+analysisHTML(it,R,r,b):prsHTML(it);
   box.innerHTML=h+"</div>"+(split?`<div class="dcol dpr">${splitPrHTML(it)}</div>`:"")+"</div>";
   $("#go")?.addEventListener("click",()=>{cancelAuto();analyze("issue",it.number)});
   $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
   $("#closeIssue")?.addEventListener("click",()=>closeIssue(it,R));
-  $("#decChat")?.addEventListener("click",()=>{S.tab="chat";renderDetail();$("#ci-issue"+it.number)?.focus()});
+  $("#decChat")?.addEventListener("click",()=>openTerm());
   $("#decReview")?.addEventListener("click",()=>{cancelAuto();startReview(it,+$("#decReview").dataset.pr)});
   $("#reanalyze")?.addEventListener("click",()=>analyze("issue",it.number));
   $$("[data-wf]").forEach(t=>t.onclick=()=>approveWorkflows(+t.dataset.wf));

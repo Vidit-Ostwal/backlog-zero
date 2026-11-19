@@ -14,9 +14,33 @@ function nextHTML(kind,n,R){
   const st=(R&&R.next_steps)||[];if(!st.length)return"";
   return `<div class="next"><div class="nh">What next?</div><div class="nchips">${st.map((x,i)=>`<button class="nchip" data-ns="${kind}:${n}:${i}" title="${esc(x.message)}">${ic(NS_ICON[x.kind]||"play",14)}<span>${esc(x.label)}</span></button>`).join("")}</div></div>`;
 }
+/* A small markdown reader for Claude's replies: headings, lists, links, bold, italic, inline code and fenced code blocks (with a Copy button). Everything is escaped first. */
 function mdLite(t){
-  return esc(t).replace(/```(?:\w+)?\n([\s\S]*?)```/g,(_,c)=>`<pre><code>${c}</code></pre>`).replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>");
+  const keep=[];const hold=h=>{keep.push(h);return `\u0000${keep.length-1}\u0000`};
+  let s=esc(t).replace(/```([\w+-]*)[^\S\n]*\n?([\s\S]*?)```/g,(_,l,c)=>hold(`<div class="cb"><div class="cb-h"><span>${l||"code"}</span><button class="cpy" data-copy-code title="Copy this code">${ic("copy",13)}<span>Copy</span></button></div><pre><code>${c.replace(/\n$/,"")}</code></pre></div>`))
+    .replace(/`([^`\n]+)`/g,(_,c)=>hold(`<code>${c}</code>`));
+  const inl=x=>x.replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>").replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g,"$1<i>$2</i>")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const out=[];let para=[],list=null;
+  const flush=()=>{if(para.length){out.push("<p>"+para.map(inl).join("<br>")+"</p>");para=[]}if(list){out.push(`<${list.t}>${list.i.map(x=>"<li>"+inl(x)+"</li>").join("")}</${list.t}>`);list=null}};
+  for(const line of s.split("\n")){
+    let m;
+    if(!line.trim()){flush()}
+    else if(/^\u0000\d+\u0000$/.test(line.trim())){flush();out.push(line.trim())}
+    else if((m=line.match(/^\s{0,3}#{1,6}\s+(.*)$/))){flush();out.push(`<h5>${inl(m[1])}</h5>`)}
+    else if((m=line.match(/^\s*([-*])\s+(.*)$/))||(m=line.match(/^\s*(\d+)[.)]\s+(.*)$/))){const t=/\d/.test(m[1])?"ol":"ul";if(para.length||(list&&list.t!==t))flush();(list=list||{t,i:[]}).i.push(m[2])}
+    else{if(list)flush();para.push(line)}
+  }
+  flush();
+  return out.join("").replace(/\u0000(\d+)\u0000/g,(_,i)=>keep[+i]);
 }
+// Copy a message or a code block.
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-copy-msg],[data-copy-code]");if(!b)return;
+  const txt=b.hasAttribute("data-copy-code")?b.closest(".cb")?.querySelector("code")?.textContent:b.dataset.copyMsg;
+  if(txt==null)return;
+  navigator.clipboard.writeText(txt).then(()=>{const l=b.querySelector("span");if(l){const o=l.textContent;l.textContent="Copied";setTimeout(()=>{l.textContent=o},1200)}else toast("Copied",{kind:"ok"})},()=>toast("Could not copy",{kind:"error"}));
+});
 /* One timeline for one Claude session: the issue analysis, each PR review run in that session, and the conversation, in order. */
 const nowStr=()=>{const d=new Date(),p=x=>String(x).padStart(2,"0");return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
 const EV_TXT={new:"Issue analyzed",resume:"Issue analyzed again",refresh:"Report updated from the chat"};
@@ -41,17 +65,18 @@ function evHTML(o){
     ?`<button class="tl-ev" data-tl="issue:${o.n}" title="Open the analysis">${ic("bug",14)}<b>${EV_TXT[h.mode]||"Issue analyzed"}</b>${chip}<span class="mut">${meta}</span></button>`
     :`<button class="tl-ev" data-openpr="${o.n}" title="Open the review of PR #${o.n}">${ic("pr",14)}<b>PR #${o.n} ${h.mode==="refresh"?"report updated":"reviewed"}</b>${chip}<span class="mut">${meta}</span></button>`;
 }
-function msgHTML(m,from){
-  const tag=from?`<span class="tl-from">${esc(from)}</span>`:"";
-  return m.role==="user"?`<div class="msg user">${tag}${esc(m.text)}</div>`:m.role==="error"?`<div class="msg err">${esc(m.text)}</div>`
-    :`<div class="msg bot">${tag}${mdLite(m.text)}<div class="mm">${m.cost!=null?money(m.cost)+", ":""}${m.turns?m.turns+" turns, ":""}${m.actions?m.actions+" actions, ":""}${m.seconds||0}s</div></div>`;
+function msgHTML(m,from,at){
+  const tag=from?`<span class="tl-from">${esc(from)}</span>`:"",when=at?`<span class="mt" title="${esc(at)}">${esc(tlAt(at))}</span>`:"";
+  const cp=`<button class="cpy mcp" data-copy-msg="${esc(m.text)}" title="Copy this message" aria-label="Copy this message">${ic("copy",13)}</button>`;
+  return m.role==="user"?`<div class="msg user">${tag}${esc(m.text)}${when}</div>`:m.role==="error"?`<div class="msg err">${esc(m.text)}</div>`
+    :`<div class="msg bot">${cp}${tag}<div class="md">${mdLite(m.text)}</div><div class="mm">${when?when+" \u00b7 ":""}${m.cost!=null?money(m.cost)+", ":""}${m.turns?m.turns+" turns, ":""}${m.actions?m.actions+" actions, ":""}${m.seconds||0}s</div></div>`;
 }
 function msgsHTML(kind,n){
   const tl=timeline(kind,n),j=S.jobs[jk(kind,n)+"__chat"],msgs=(S.chat[kind+n]||{}).messages||[];
   // A reply that failed shows in the transcript with a way to try again, unless the saved chat already says so.
   const fail=j?.status==="error"&&msgs.length&&msgs[msgs.length-1].role!=="error"&&lastUserText(kind,n)?`<div class="msg err">Claude could not reply: ${esc(j.error||"the session failed")}<div><button class="btn sm" data-chat-retry="${kind}:${n}">Retry</button></div></div>`:"";
   const empty=`<div class="ch-empty">No messages yet. Pick a suggestion or tell Claude what to do.</div>`,talked=tl.some(o=>o.msg);
-  return (tl.length?tl.map(o=>o.ev?evHTML(o):msgHTML(o.msg,o.from)).join(""):"")+(talked?"":empty)+fail;
+  return (tl.length?tl.map(o=>o.ev?evHTML(o):msgHTML(o.msg,o.from,o.at)).join(""):"")+(talked?"":empty)+fail;
 }
 // The analysis and the PR reviews live in other files than the chat, so fetch them for this issue (at most every 10 seconds).
 let tlAtLoad={};
@@ -77,10 +102,6 @@ function chatHTML(kind,n,R,meta,tall){
     <div class="ch-in"><textarea id="ci-${id}" rows="2" placeholder="Tell Claude what to do next. Enter sends, Shift+Enter adds a line.">${esc(S.draft[id]||"")}</textarea><button class="btn primary${run?" busy":""}" data-send="${kind}:${n}" ${run?`disabled title="${WAIT_TIP}"`:""}>${run?`<span class="spin"></span>${chatWord(kind,n)}`:"Send"}</button></div>
     ${run?`<div class="ch-note" role="status"><span class="spin"></span>${chatWord(kind,n)} You can type your next message now and send it when Claude finishes.</div>`:""}</div>`;
 }
-function prChat(p,pr){
-  if(!pr)return"";const r2=S.reports["pr"+p.number],open=!!S.chatOpen["pr"+p.number];
-  return `<div style="margin-top:14px">${nextHTML("pr",p.number,pr)}</div><div style="margin-top:2px">${r2?.meta?.session_id?`<button class="btn sm" data-chat-toggle="pr:${p.number}">${ic("comment",14)}${open?"Hide chat":"Talk to Claude about this PR"}</button>`:`<span class="mut">${needSess("pr")}</span>`}</div>${open?chatHTML("pr",p.number,pr,r2?.meta):""}`;
-}
 async function loadChat(kind,n){
   const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=${kind}&number=${n}`).catch(()=>null);
   if(d){S.chat[kind+n]=d;drawChat(kind,n);loadRules(kind,n)}
@@ -88,12 +109,15 @@ async function loadChat(kind,n){
 async function sendChat(kind,n,text){
   text=(text||"").trim();if(!text)return;
   if(chatBusy(kind,n))return;   // the Send button is disabled and says why
-  if(kind==="issue")S.tab="chat";
+  S.termOpen=true;   // the reply shows in the terminal
+  // Clear the box at once (the DOM value too: the terminal re-render saves it back into the draft); restore it if sending fails.
+  const box=()=>document.querySelectorAll("#ci-"+kind+n),prev=S.draft[kind+n];
+  S.draft[kind+n]="";box().forEach(t=>{t.value=""});
   try{await post("/api/chat",{repo:repo(),kind,number:n,message:text,ts:(kind==="issue"?S.viewTs[n]:"")||""});
-    S.draft[kind+n]="";S.chatOpen[kind+n]=true;delete S.live[jk(kind,n)+"__chat"];
+    S.chatOpen[kind+n]=true;delete S.live[jk(kind,n)+"__chat"];
     const c=S.chat[kind+n]||(S.chat[kind+n]={messages:[]});c.messages.push({role:"user",text,sid:sidOf(kind,n),ts:nowStr()});
     await poll();renderDetail();drawChat(kind,n);$("#chat-"+kind+n)?.scrollIntoView({block:"nearest"});livePoll();
-  }catch(e){toast(e.message,{kind:"error"})}
+  }catch(e){S.draft[kind+n]=prev||text;box().forEach(t=>{if(!t.value)t.value=S.draft[kind+n]});toast(e.message,{kind:"error"})}
 }
 async function refreshReport(kind,n){
   delete S.live[jk(kind,n)];

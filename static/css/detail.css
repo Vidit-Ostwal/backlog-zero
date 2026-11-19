@@ -206,3 +206,43 @@ details.rvc{margin-top:8px}details.rvc summary{cursor:pointer;color:var(--accent
 .ib{height:8px;border-radius:99px;background:var(--line2);overflow:hidden}.ib i{display:block;height:100%;background:var(--accent);border-radius:99px;min-width:0}
 .ir b{text-align:right;font-size:17px}.ir.zero .il,.ir.zero b{color:var(--mute);font-weight:500}
 @media(max-width:700px){.ipipe{grid-template-columns:1fr}.ipipe>i{display:none}.ipipe .ist{margin-bottom:8px}.ir{grid-template-columns:1fr 44px}.ir .ib{display:none}}
+
+/* Open on GitHub: one icon at the right of the header, and one on each PR row. */
+.dtop{position:relative}
+.ghico{position:absolute;top:16px;right:16px;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--mute);text-decoration:none}
+.ghico:hover{background:var(--canvas);color:var(--accent)}
+.dtop h2{padding-right:40px}
+.ghico.sm{position:static;flex:none;width:30px;height:30px}
+
+/* Progress as one line of stages: a dot each, joined by a line, until the report is ready. */
+.stp{list-style:none;margin:0;padding:22px 20px 22px;display:flex}
+.stg{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;font-size:12.5px;line-height:1.3;color:var(--mute);min-width:0}
+.stg i{display:block;flex:none;position:relative;z-index:1;width:20px;height:20px;box-sizing:border-box;border-radius:50%;border:2px solid var(--line);background:var(--surface);transition:background .25s,border-color .25s}
+.stg+.stg::before{content:"";position:absolute;top:9px;left:-50%;width:100%;height:2px;background:var(--line);transition:background .25s}
+.stg.done+.stg::before{background:var(--merge)}
+.stg.now::before{background:linear-gradient(90deg,var(--merge),var(--accent))}.stg.fail::before{background:linear-gradient(90deg,var(--merge),var(--bad))}
+.stg.done i{background:var(--merge);border-color:var(--merge)}.stg.done{color:var(--ink2)}
+.stg.done i::after{content:"";position:absolute;left:5.5px;top:2px;width:5px;height:9px;border:solid var(--surface);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.stg.now i{border-color:var(--accent);animation:stpulse 1.4s ease-in-out infinite}.stg.now{color:var(--ink);font-weight:600}
+.stg.now i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}
+.stg.fail i{border-color:var(--bad);background:var(--bad)}.stg.fail{color:var(--bad);font-weight:600}
+.stg.fail i::after{content:"!";position:absolute;inset:0;display:grid;place-items:center;color:var(--surface);font-size:12px;font-weight:700;line-height:1}
+@keyframes stpulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 40%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 0%,transparent)}}
+@media(prefers-reduced-motion:reduce){.stg.now i{animation:none}}
+@media(max-width:560px){.stg{font-size:11px}.stp{padding-left:6px;padding-right:6px}}
+.lvlog{border-top:1px solid var(--line2)}.lvlog summary{cursor:pointer;padding:8px 14px;font-size:12.5px;color:var(--mute)}.lvlog summary:hover{color:var(--ink)}
+
+/* The working panel: what Claude is doing, how long, the stages, and the latest step. */
+.live.work{border-color:var(--line);box-shadow:var(--shadow)}.live.work.failed{border-color:var(--bad)}
+.wk-h{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 18px 0}
+.wk-t{display:flex;flex-direction:column;gap:3px;min-width:0}.wk-t b{font-size:15px;color:var(--ink)}
+.wk-s{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.failed .wk-s{color:var(--bad);white-space:normal}
+.wk-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);animation:wkblink 1.2s ease-in-out infinite}
+@keyframes wkblink{0%,100%{opacity:1}50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.wk-dot{animation:none}}
+.wk-m{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;color:var(--mute);font-size:12px}
+.wk-time{font-size:20px;line-height:1;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.wk-now{display:flex;align-items:center;gap:8px;margin:0 18px 16px;padding:8px 12px;background:var(--canvas);border:1px solid var(--line2);border-radius:8px;color:var(--ink2);font-size:12.5px;min-width:0}
+.wk-now .fi{color:var(--mute);flex:none;display:flex}.wk-now .ft{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-now.k-run .ft,.wk-now.k-read .ft,.wk-now.k-search .ft,.wk-now.k-write .ft{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.live.work .stp{padding-top:18px;padding-bottom:18px}

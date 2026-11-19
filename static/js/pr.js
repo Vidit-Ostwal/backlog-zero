@@ -183,6 +183,7 @@ function prRow(p){
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}</div>
       <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${vt(v,"pr")}</span>`:b?"":'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?`<span class="spin"></span><span class="mut">${S.jobs[kk]?.status==="queued"?"Queued":"Reviewing"}</span>`:""}</div></div>
+    <a class="ghico sm" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open PR #${p.number} on GitHub" aria-label="Open PR #${p.number} on GitHub" onclick="event.stopPropagation()">${ic("ext",16)}</a>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
@@ -234,8 +235,8 @@ function prReviewHTML(it,p){
   const more=pr&&!b?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button data-cppr="${p.number}">${ic("copy",14)}Copy as markdown</button>${hasSess&&open?`<button data-pr="${p.number}" title="${NEW_TIP}">${ic("play",14)}Review again in a new session</button>`:""}${r2?.meta?.session_id?`<button data-rc="${p.number}" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:"";
   const bi=S.branch[p.number],reviewed=!!pr?.minimal,sid=r2?.meta?.session_id,par=r2?.meta?.mode==="resume"?r2.meta.parent_issue:null,labs=prLabels(p.number);
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
-  <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
-    <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}<a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${p.number} on GitHub</a>${par?`<span>Reviewed in issue #${par}'s session</span>`:""}${sid&&sid===ir?.meta?.session_id?`<span id="sessChipPr" data-sid="${esc(sid)}">${sessChip(sid)}</span>`:""}</div>
+  <div class="dhead"><div class="dtop"><a class="ghico" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open PR #${p.number} on GitHub" aria-label="Open PR #${p.number} on GitHub">${ic("ext",16)}</a><h2>${esc(p.title)}</h2>
+    <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}${par?`<span>Reviewed in issue #${par}'s session</span>`:""}${sid&&sid===ir?.meta?.session_id?`<span id="sessChipPr" data-sid="${esc(sid)}">${sessChip(sid)}</span>`:""}</div>
     ${labs.length?`<div class="labels">${labs.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}
     ${reviewed?"":`<div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${rulingMeta(p,r2)}${open?ciBdg(S.ci[p.number]):""}</div>`}</div>
     <div class="bar">${acts}${more}</div>
@@ -244,7 +245,7 @@ function prReviewHTML(it,p){
   ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${ts?"":changedBanner(p,r2)}${rebaseBanner(p,r2)}${b?wfBanner(p):""}`;
   if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests. Or decide below without a review."}</div></div>${feedbackHTML(p)}${filesHTML(p)}${b||ts?"":decisionHTML(p,null,open,done,bi)}`;
   if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}${ts?"":decisionHTML(p,null,open,done,bi)}${r2?.meta?costHTML(r2.meta,"pr"):""}`;
-  const risks=pr.risks||[],talk=!!S.chatOpen["pr"+p.number];
+  const risks=pr.risks||[];
   h+=`<section class="ruling ${pr.verdict}" style="margin-top:12px">
     <div class="rl-top"><div class="rl-v"><span class="rl-i">${ic(VI[pr.verdict],18)}</span><h3>${vt(pr.verdict,"pr")}</h3>${pr.confidence&&pr.confidence!=="high"?`<span>${esc(pr.confidence[0].toUpperCase()+pr.confidence.slice(1))} confidence.</span>`:""}</div>
       <p class="rl-why">${mdLite(pr.verdict_reason)}</p><p class="rl-sum">${mdLite(pr.summary)}</p>
@@ -256,7 +257,7 @@ function prReviewHTML(it,p){
   ${det("pi"+p.number,risks.length?`Impact and risks (${risks.length})`:"Impact",`<p>${mdLite(pr.impact||"")}</p>${risks.length?`<ul>${risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
   ${p.gate&&p.gate.passes?filesHTML(p):""}
   ${det("rd"+p.number,"Review details",reviewMetaHTML(p,r2),false)}
-  ${r2?.meta?.session_id?`<div class="talk"><button class="btn sm" data-chat-toggle="pr:${p.number}" aria-expanded="${talk}">${ic("comment",14)}${talk?"Hide the chat with Claude":"Talk to Claude about this PR"}</button></div>${talk?chatHTML("pr",p.number,pr,r2.meta):""}`:`<p class="mut talk">${needSess("pr")}</p>`}
+  ${r2?.meta?.session_id?`<div class="talk"><button class="btn sm" data-term="1">${ic("comment",14)}Talk to Claude about this PR</button></div>`:`<p class="mut talk">${needSess("pr")}</p>`}
   ${prHistHTML(p,ts)}${ts?"":decisionHTML(p,pr,open,done,bi)}${costHTML(r2.meta,"pr")}`;
   return h;
 }
