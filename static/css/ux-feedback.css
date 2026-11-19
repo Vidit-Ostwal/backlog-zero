@@ -1,0 +1,14 @@
+/* Feedback: richer toasts and the danger look for destructive confirmations. */
+.toast{display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px))}
+.toast.live{pointer-events:auto}
+.toast .tmsg{white-space:pre-wrap;min-width:0}
+.toast.err{background:var(--bad);color:#fff}
+.toast.ok{background:var(--ink)}
+.toast .tact,.toast .tx{font:inherit;font-weight:700;background:none;border:0;color:inherit;cursor:pointer;padding:2px 6px;border-radius:6px}
+.toast .tact{text-decoration:underline}
+.toast .tact:hover,.toast .tx:hover{background:rgba(127,127,127,.3)}
+.toast .tx{font-size:18px;line-height:1;padding:0 6px}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.danger:hover:not(:disabled){background:var(--bad);opacity:.9}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .toast.err,:root:not([data-theme="light"]) .btn.danger{color:#2a0907}}
+:root[data-theme="dark"] .toast.err,:root[data-theme="dark"] .btn.danger{color:#2a0907}

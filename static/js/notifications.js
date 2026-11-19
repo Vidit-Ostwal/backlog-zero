@@ -57,12 +57,18 @@ function openNote(e){
   else S.tab=e.type==="chat"?"chat":"analysis";
   renderDetail();
 }
+// An error for the item that is open on screen already shows in its own banner: keep only the bell entry.
+function openInDetail(e){
+  if(e.status!=="error"||S.sel<0||(e.repo&&e.repo!==repo()))return false;
+  const it=S.items[S.sel];if(!it||document.hidden)return false;
+  return (e.issue&&e.issue===it.number)||(e.pr&&it.related.some(p=>p.number===e.pr));
+}
 async function pollEvents(){
   if(!noteReady)return;
   let d;try{d=await api(`/api/events?after=${S.noteMax}&limit=50`)}catch{return}
   if(!d.length)return;
   d.forEach(e=>{S.notes.push(e);S.noteMax=Math.max(S.noteMax,e.id)});S.notes=S.notes.slice(-80);
-  d.forEach(popNote);drawBell();if($("#npanel").classList.contains("on")){S.readId=S.noteMax;saveNotes();drawNotes();drawBell()}
+  d.forEach(e=>{if(!openInDetail(e))popNote(e)});drawBell();if($("#npanel").classList.contains("on")){S.readId=S.noteMax;saveNotes();drawNotes();drawBell()}
 }
 async function initEvents(){
   const d=await api("/api/events?after=0&limit=50").catch(()=>[]);

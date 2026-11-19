@@ -46,15 +46,19 @@ async function rulesAction(act,kind,n){
     if(act==="suggest"){await post("/api/rules/suggest",{...base,ts:(kind==="issue"?S.viewTs[n]:"")||""});r.running=true;r.draft={stage:"suggesting"};drawRules(kind,n);loadRules(kind,n)}
     else if(act==="review"){
       const items=picked().map(i=>({rule:text(i),target:tgt(i)||r.draft.candidates[i].target}));
-      if(!items.length){toast("Tick at least one rule");return}
+      if(!items.length){toast("Tick at least one rule first.",{kind:"error"});return}
       await post("/api/rules/review",{...base,items});r.running=true;r.draft={...r.draft,stage:"reviewing"};drawRules(kind,n);loadRules(kind,n)}
     else if(act==="apply"){
       const res=r.draft.results,items=picked().map(i=>({target:res[i].target,rule:text(i),replaces:res[i].replaces}));
-      if(!items.length){toast("Tick at least one rule");return}
+      if(!items.length){toast("Tick at least one rule first.",{kind:"error"});return}
       const d=await post("/api/rules/apply",{...base,items});r.draft=null;r.running=false;S.ruleList=d.rules;
-      r.done=d.changed?`Added ${d.changed} rule${d.changed===1?"":"s"}. They apply from the next run.`:"Those rules were already there.";drawRules(kind,n);drawRulesSide()}
-    else if(act==="discard"){await post("/api/rules/discard",base);r.draft=null;r.running=false;r.done="";drawRules(kind,n)}
-  }catch(e){toast(e.message)}
+      r.done=d.changed?`Added ${d.changed} rule${d.changed===1?"":"s"}. They apply from the next run.`:"Those rules were already there.";drawRules(kind,n);drawRulesSide();toast(r.done,{kind:"ok"})}
+    else if(act==="discard"){
+      if(r.draft&&["suggested","reviewed"].includes(r.draft.stage)&&(r.draft.candidates?.length||r.draft.results?.length)){
+        const c=await actionModal({title:"Discard these rules",noText:true,confirm:"Discard rules",danger:true,intro:`This throws away the suggested rules and your edits to them. Nothing has been added to the prompts, and nothing changes on GitHub. This can't be undone from here.`});
+        if(!c)return}
+      await post("/api/rules/discard",base);r.draft=null;r.running=false;r.done="";drawRules(kind,n);toast("Rules discarded",{kind:"ok"})}
+  }catch(e){toast(`Nothing was changed: ${e.message}`,{kind:"error"})}
 }
 /* ----- all rules, in the sidebar and a list to remove from ----- */
 async function loadRuleList(){S.ruleList=await api("/api/rules").catch(()=>S.ruleList);drawRulesSide()}
@@ -67,3 +71,13 @@ function openRules(){
   $("#rbody").innerHTML=`<h3>Prompt rules<button class="btn sm" id="rclose">Close</button></h3><p class="mut" style="margin:0">Added from chats, and placed in the prompts before every run. The prompt files themselves are never edited. They are kept in <code>rules_issue.md</code> and <code>rules_pr.md</code>.</p>${sec("issue","Issue prompt")}${sec("pr","PR prompt")}`;
   $("#rmod").classList.add("on");$("#rclose").onclick=()=>$("#rmod").classList.remove("on");
 }
+/* Removing a rule asks first, then says it is done. */
+async function removeRule(t,i){
+  const rule=(S.ruleList||{})[t]?.[i];if(rule==null)return;
+  const r=await actionModal({title:"Remove this rule",noText:true,confirm:"Remove rule",danger:true,
+    intro:`This removes the rule from the ${t==="pr"?"PR":"issue"} prompt, for every run from now on. It only changes the rules file on this machine, not GitHub. This can't be undone from here.\n\n\u201c${rule.length>240?rule.slice(0,240)+"\u2026":rule}\u201d`});
+  if(!r)return;
+  try{const l=await post("/api/rules/remove",{target:t,index:i});S.ruleList=l;drawRulesSide();openRules();toast("Rule removed",{kind:"ok"})}
+  catch(e){toast(`Nothing was removed: ${e.message}`,{kind:"error"})}
+}
+$("#rbody").addEventListener("click",e=>{const b=e.target.closest("[data-rulesrm]");if(!b)return;e.stopPropagation();const a=b.dataset.rulesrm.split(":");removeRule(a[0],+a[1])});

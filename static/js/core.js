@@ -31,7 +31,15 @@ const busy=(kind,n)=>["queued","running"].includes(S.jobs[jk(kind,n)]?.status);
 const ago=d=>{const s=(Date.now()-new Date(d))/1000;return s<3600?Math.max(1,Math.round(s/60))+"m":s<86400?Math.round(s/3600)+"h":Math.round(s/86400)+"d"};
 const days=d=>(Date.now()-new Date(d))/864e5;
 async function api(p,o){const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
-function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2000)}
+function toast(t,o){   // toast("text") or toast("text",{kind:"error"|"ok",ms,action:{label,fn}}); one area, a new toast replaces the old
+  o=o||{};const e=$("#toast"),err=o.kind==="error",ms=err?Math.max(o.ms||0,8000):o.action?Math.max(o.ms||0,8000):o.ms||2600;
+  e.className="toast on"+(err?" err":o.kind==="ok"?" ok":"")+(err||o.action?" live":"");e.setAttribute("role",err?"alert":"status");e.textContent="";
+  const s=document.createElement("span");s.className="tmsg";s.textContent=t;e.append(s);
+  const hide=()=>{clearTimeout(toast.t);e.classList.remove("on","live")};
+  if(o.action){const b=document.createElement("button");b.className="tact";b.textContent=o.action.label;b.onclick=()=>{hide();o.action.fn()};e.append(b)}
+  if(err||o.action){const x=document.createElement("button");x.className="tx";x.setAttribute("aria-label","Dismiss");x.textContent="\u00d7";x.onclick=hide;e.append(x)}
+  clearTimeout(toast.t);toast.t=setTimeout(hide,ms);
+}
 
 /* ----- static icons ----- */
 $("#tside").innerHTML=ic("menu",16);$("#bellic").innerHTML=ic("bell",18);$("#repoic").innerHTML=ic("repo");$("#seic").innerHTML=ic("search");$("#kbic").innerHTML=ic("kb");$("#thic").innerHTML=ic("sun");
