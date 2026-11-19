@@ -240,13 +240,14 @@ class RulesTests(unittest.TestCase):
     def tearDown(self):
         self.config.PROMPTS_DIR = self.old
 
-    def test_add_swap_remove_and_both(self):
+    def test_add_append_remove_and_both(self):
         from triage import rules
         self.assertEqual(rules.apply_rules([{"target": "both", "rule": "Check Windows paths."}]), 2)
         self.assertEqual(rules.list_rules(), {"issue": ["Check Windows paths."], "pr": ["Check Windows paths."]})
         self.assertEqual(rules.apply_rules([{"target": "pr", "rule": "Check Windows paths."}]), 0)      # no duplicates
         rules.apply_rules([{"target": "pr", "rule": "Check Windows and macOS paths.", "replaces": "Check Windows paths."}])
-        self.assertEqual(rules.list_rules()["pr"], ["Check Windows and macOS paths."])
+        self.assertEqual(rules.list_rules()["pr"], ["Check Windows paths.", "Check Windows and macOS paths."])   # never reworded: added as its own line
+        rules.remove_rule("pr", 0)
         rules.remove_rule("pr", 0)
         self.assertEqual(rules.list_rules()["pr"], [])
         with self.assertRaises(ValueError):

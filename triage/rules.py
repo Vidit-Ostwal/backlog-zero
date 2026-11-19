@@ -38,7 +38,7 @@ def _clean(text):
 
 
 def apply_rules(items):
-    """items: [{target: issue|pr|both, rule, replaces}]. Adds each rule once, or swaps the rule it refines. Returns how many changed."""
+    """items: [{target: issue|pr|both, rule}]. Adds each rule as its own line, once. Returns how many were added."""
     changed = 0
     with ledger_lock:
         for it in items:
@@ -49,10 +49,7 @@ def apply_rules(items):
                 if t not in FILES:
                     raise ValueError("Pick where the rule goes: the issue prompt, the PR prompt, or both.")
                 cur = read_rules(FILES[t])
-                old = _clean(it.get("replaces"))
-                if old in cur:
-                    cur[cur.index(old)] = rule
-                elif rule not in cur:
+                if rule not in cur:               # always its own line: an existing rule is never reworded
                     cur.append(rule)
                 else:
                     continue
@@ -172,9 +169,12 @@ def review_rules(repo, kind, number, items):
         res = []
         for r in out.get("results", []):
             v = r["verdict"] if r.get("verdict") in ("add", "merge", "skip") else "skip"
-            final = _clean(r.get("final_rule")) or _clean(r.get("rule"))
+            overlap = v == "merge"
+            if overlap:                   # overlapping an existing rule is no reason to rewrite it: keep yours as a new line
+                v = "add"
+            final = _clean(r.get("rule")) if overlap else _clean(r.get("final_rule")) or _clean(r.get("rule"))
             res.append({"rule": _clean(r.get("rule")), "target": r.get("target") if r.get("target") in ("issue", "pr", "both") else "both", "verdict": v,
-                        "final_rule": final if v != "skip" else "", "replaces": _clean(r.get("replaces")) if v == "merge" else "",
-                        "quote": _clean(r.get("quote")), "reason": _clean(r.get("reason"))})
+                        "final_rule": final if v != "skip" else "", "replaces": "",
+                        "quote": _clean(r.get("quote")), "reason": (_clean(r.get("reason")) + (" It overlaps an existing rule; yours is added as its own line." if overlap else "")).strip()})
         save_draft(key, {**(load_draft(key) or {}), "stage": "reviewed", "results": res})
     threading.Thread(target=_run, args=(key, "__rulesrev", work), daemon=True).start()

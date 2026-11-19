@@ -1,3 +1,3 @@
-- Say whether the change preserves backward compatibility for existing inputs, data and users, and verify the pre-existing case still works.
-- State whether the problem is reachable in realistic usage: name realistic callers, inputs and preconditions that trigger it, not just a synthetic repro or possibility in code; weigh severity and urgency accordingly.
+- Say whether the change preserves backward compatibility for existing inputs, data, users and runtime behavior (including failure handling: errors propagating, swallowed or crashing, and who is affected); verify the pre-existing case still works.
+- State whether the problem is reachable in realistic usage: name callers, inputs, preconditions; rate frequency (common, niche or rare); weigh severity and urgency.
 - Before judging severity or recommending a fix, list existing safeguards in the code that already prevent or limit the problem, citing where they apply.
