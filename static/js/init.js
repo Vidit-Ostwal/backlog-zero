@@ -1,6 +1,6 @@
 /* Start up. */
 (async function init(){
-  const c=await api("/api/config");CFG=c;document.title=c.app_name;$("#brandName").textContent=c.app_name;$(".brand").title=c.app_tagline;let saved;try{saved=localStorage.repo}catch{}
+  const c=await api("/api/config");CFG=c;document.title=c.app_name;$("#brandName").textContent=c.app_name;$(".brand").title="Home \u00b7 "+c.app_tagline;let saved;try{saved=localStorage.repo}catch{}
   let st=null;try{st=await api("/api/setup/status")}catch{}
   $("#repo").value=saved||(st&&st.repo)||c.default_repo;$("#repo").title=$("#repo").value;
   // First run (or a missing sign-in): the welcome and setup flow, which returns the chosen repository. Otherwise a short splash.

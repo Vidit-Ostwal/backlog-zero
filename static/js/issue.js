@@ -47,7 +47,6 @@ function renderDetail(){
   const split=innerWidth>=1100&&it.related.length>0;   // wide screen with PRs: issue left, PR right
   if(split&&S.tab==="prs")S.tab="analysis";
   let h=`<div class="dwrap${split?" split":""}"><div class="dcol"><div class="dhead"><div class="dtop">
-    <button class="btn sm back" id="back">← Back to issues</button>
     <h2>${esc(it.title)}</h2>
     <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${it.number} on GitHub</a><span id="sessChip">${sessChip(r.meta?.session_id)}</span></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
@@ -79,7 +78,6 @@ function renderDetail(){
   $$("[data-rc]").forEach(t=>t.onclick=()=>resumeChat("pr",+t.dataset.rc));
   $("#cpt")?.addEventListener("click",()=>navigator.clipboard.writeText(R.failing_test.code).then(()=>toast("Test copied")));
   $("#cpr")?.addEventListener("click",()=>navigator.clipboard.writeText(R.reply_draft).then(()=>toast("Reply copied")));
-  $("#back")?.addEventListener("click",showGrid);
   $$("[data-t]").forEach(t=>t.onclick=()=>{S.tab=t.dataset.t;if(S.tab==="prs")S.prView=null;renderDetail()});
   $$(".ch-body").forEach(c=>c.scrollTop=c.scrollHeight);
   $$("[data-pr]").forEach(t=>t.onclick=()=>analyze("pr",+t.dataset.pr,t.dataset.same?it.number:null));

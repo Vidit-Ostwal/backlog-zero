@@ -60,3 +60,6 @@ $("#rmod").onclick=e=>{if(e.target.id==="rmod")$("#rmod").classList.remove("on")
 $("#rsic").innerHTML=ic("repo");$("#rlic").innerHTML=ic("list");$("#rulesBtn").onclick=()=>openRules();
 $("#resetup").onclick=async()=>{const n=await OB.reopen();if(!n)return;if(n!==repo()){$("#repo").value=n;S.reports={};loadActions();loadSync()}await load(true);OB.close()};
 document.addEventListener("click",e=>{$$("details.more[open]").forEach(m=>{if(!m.contains(e.target)||e.target.closest(".menu button"))m.open=false})});
+
+// Home: the logo takes you back to the issue grid from anywhere (an open issue, Planned for later, a single pinned issue).
+$("#home").onclick=()=>{$(".app").classList.remove("drawer");if(S.mode!=="issues")showIssues();else if(S.pin)load(true);else showGrid()};

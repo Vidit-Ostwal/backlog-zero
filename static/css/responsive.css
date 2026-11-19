@@ -8,6 +8,6 @@
   .app.drawer .side{transform:none}
   .scrim{position:fixed;inset:0;background:rgba(10,12,16,.45);z-index:34}.app.drawer .scrim{display:block}
   .detail{position:fixed;inset:0;z-index:30;transform:translateX(100%);transition:transform .2s}
-  .detail.open{transform:none}.back{display:inline-flex}.dwrap{padding:58px 14px 50px}.lh{padding-right:62px}
+  .detail.open{transform:none}.dwrap{padding:58px 14px 50px}.lh{padding-right:62px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
