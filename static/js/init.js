@@ -7,5 +7,7 @@
   let chosen=null;if(st)try{chosen=await OB.run(st)}catch(e){console.error(e)}
   if(chosen){$("#repo").value=chosen;$("#repo").title=chosen}
   api("/api/auth").then(a=>{S.user=a.user||"";$("#adot").className="dot "+(a.ok?"ok":"bad");$("#atxt").textContent=a.ok?`Signed in as ${a.user}`:"Not signed in. Run gh auth login";$("#atxt").title=$("#atxt").textContent}).catch(()=>{});
-  setInterval(poll,3000);setInterval(livePoll,1500);initEvents();loadActions();loadUsage();setInterval(loadUsage,30000);loadStorage();setInterval(loadStorage,60000);loadSync();setInterval(loadSync,60000);loadRuleList();loadSessions();setInterval(loadSessions,3000);setInterval(drawSessions,1000);await load(true);OB.close();
+  setInterval(poll,3000);setInterval(livePoll,1500);initEvents();loadActions();loadUsage();setInterval(loadUsage,30000);loadStorage();setInterval(loadStorage,60000);loadSync();setInterval(loadSync,60000);loadRuleList();loadSessions();setInterval(loadSessions,3000);setInterval(drawSessions,1000);const h0=location.hash,pm=h0.match(/^#\/planned(?:\/(.*))?$/);S.boot=true;if(pm){S.mode="planner";S.planTag=PLAN_TAG[pm[1]]?pm[1]:""}
+  await load(true);OB.close();S.boot=false;
+  if(/^#\/issue\//.test(h0)){history.replaceState(null,"",location.pathname+location.search+"#/");applyRoute(h0)}else syncRoute();   // a deep link lands on the grid first, so Back returns to it
 })();

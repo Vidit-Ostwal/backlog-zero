@@ -29,10 +29,10 @@ function drawSessions(){
     +(d.recent.length?`<div class="lvsub">${d.open.length?"Resume later":"Recent chats, resume"}</div>${d.recent.map(rec).join("")}`:"");
 }
 async function openSession(repoName,kind,n){
-  if(repoName&&repoName!==repo()){$("#repo").value=repoName;S.mode="issues";await load(true)}
+  if(repoName&&repoName!==repo()){$("#repo").value=repoName;S.mode="issues";S.planTag="";await load(true)}
   $(".app").classList.remove("drawer");
   if(kind==="pr")S.chatOpen["pr"+n]=true;
-  jumpTo(kind,n,null,kind==="issue"?"chat":null);
+  jumpTo(kind,n,null,kind==="issue"?"chat":null,"Opened from a Claude session");
 }
 $("#lvSide")?.addEventListener("click",async e=>{
   const x=e.target.closest("[data-lvclose]");

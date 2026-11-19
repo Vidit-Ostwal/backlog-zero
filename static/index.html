@@ -12,12 +12,16 @@
 <link rel="stylesheet" href="/static/css/components.css">
 <link rel="stylesheet" href="/static/css/onboarding.css">
 <link rel="stylesheet" href="/static/css/responsive.css">
+<link rel="stylesheet" href="/static/css/ux-nav.css">
+<link rel="stylesheet" href="/static/css/ux-parity.css">
+<link rel="stylesheet" href="/static/css/ux-feedback.css">
 </head>
 <body>
 <div class="ob" id="ob" hidden></div>
 <div class="app">
   <aside class="side">
     <button class="brand" id="home" type="button" aria-label="Home: back to the issues"><img class="logo" id="logo" src="/static/logo.svg" alt="" width="26" height="26"><span id="brandName">Backlog Zero</span></button>
+    <button class="navrow" id="homeNav" type="button" title="Back to all open issues"><span id="hmic"></span>Home</button>
     <label class="repo"><span class="sr">Repository</span><span id="repoic"></span><input id="repo" placeholder="owner/repo" spellcheck="false"></label>
     <div class="grp" id="qHead" hidden>Analysis queue</div>
     <div class="queue" id="queue" hidden></div>
@@ -62,7 +66,8 @@
   </section>
   <div class="gutter g2" id="g2" role="separator" aria-orientation="vertical" aria-label="Resize the issue list" tabindex="0" aria-valuemin="300" aria-valuemax="900" title="Drag to resize. Double-click to reset the width."></div>
 
-  <main class="detail" id="detail"><div class="ph"><b>Select an issue</b>Its case file and related pull requests open here.</div></main>
+  <div class="dnav" id="dnav"><button class="btn sm" id="dnHome" type="button" title="Back to all open issues"></button><button class="iconb" id="dnSide" type="button" title="Show or hide the sidebar" aria-label="Show or hide the sidebar"></button><button class="btn sm" id="dnPin" type="button" hidden>Back to all issues</button></div>
+  <main class="detail" id="detail"><div class="ph"><b>Select an issue</b>Its analysis and related PRs open here.</div></main>
 </div>
 <div class="modal" id="gmod"><div class="mbox" id="gbody"></div></div>
 <div class="modal" id="imod"><div class="mbox" id="ibody"></div></div>
@@ -73,8 +78,9 @@
 <div class="npanel" id="npanel" role="dialog" aria-label="Notifications"><div class="nph"><b>Notifications</b><span class="sp"></span><button class="btn sm" id="nclear">Clear all</button></div><div class="nlist" id="nlist"></div></div>
 <div class="nts" id="nt" aria-live="polite"></div>
 <div class="helpbox" id="hbox"><div><h3>Keyboard shortcuts</h3>
-<p><kbd>j</kbd><kbd>k</kbd> Next or previous issue</p><p><kbd>a</kbd> Analyze the selected issue</p><p><kbd>t</kbd> Switch between analysis and related PRs</p>
-<p><kbd>o</kbd> Open on GitHub</p><p><kbd>n</kbd><kbd>p</kbd> Older or newer page</p><p><kbd>/</kbd> Search</p><p><kbd>?</kbd> Show this help</p></div></div>
+<p><kbd>j</kbd><kbd>k</kbd> Next or previous issue (from the grid, continues after the last one you opened)</p><p><kbd>a</kbd> Analyze the open issue</p><p><kbd>t</kbd> Cycle the tabs: Analysis, Chat (and Related PRs on narrow screens)</p>
+<p><kbd>o</kbd> Open the issue on GitHub</p><p><kbd>n</kbd><kbd>p</kbd> Older or newer page (grid)</p><p><kbd>/</kbd> Search</p><p><kbd>Esc</kbd> Close a panel; again to leave the open issue</p><p><kbd>?</kbd> Show this help</p>
+<p>Home (the logo) goes to the issue grid from anywhere and clears the search. Shortcuts pause while a panel is open.</p></div></div>
 
 <script src="/static/js/core.js"></script>
 <script src="/static/js/list.js"></script>

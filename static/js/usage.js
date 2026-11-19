@@ -26,28 +26,28 @@ function drawUsage(){
   $("#uprev").onclick=()=>loadUsage(Math.max(0,S.uOff-15));$("#unext").onclick=()=>loadUsage(S.uOff+15);
 }
 /* open the item behind a usage row, even when it is not on the current list page */
-async function jumpTo(kind,n,parent,tab){
-  $("#umod").classList.remove("on");
+// source: where the click came from, shown in the pinned bar when the issue is not on this page ("Opened from a notification", ...)
+async function jumpTo(kind,n,parent,tab,source){
+  $("#umod").classList.remove("on");$("#npanel").classList.remove("on");$(".app").classList.remove("drawer");
   if(kind==="pr"&&!parent){
     parent=S.items.find(i=>i.related.some(p=>p.number===n))?.number||null;
     if(!parent){const r=await api(`/api/report?repo=${encodeURIComponent(repo())}&kind=pr&number=${n}`).catch(()=>null);parent=r?.meta?.parent_issue||null}
   }
   const issueN=kind==="issue"?n:parent;
   if(!issueN){window.open(`https://github.com/${repo()}/pull/${n}`,"_blank","noopener");return}
-  let x=S.items.findIndex(i=>i.number===issueN);
+  let x=S.items.findIndex(i=>i.number===issueN);     // on this page (also in Planned for later): open it right here
   if(x<0){
     toast(`Opening issue #${issueN}…`);
-    const it=await api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${issueN}`).catch(e=>{toast(e.message);return null});
+    const it=await api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${issueN}`).catch(e=>{toast(e.message,{action:{label:"Open on GitHub",fn:()=>window.open(`https://github.com/${repo()}/issues/${issueN}`,"_blank","noopener")}});return null});
     if(!it)return;
-    S.seq++;S.mode="issues";S.pin=true;S.items=[it];S.total=1;S.hasNext=false;S.page=0;S.cursors=[null];S.loading=false;S.sel=-1;renderList();x=0;
+    S.seq++;S.mode="issues";S.planTag="";S.pin=true;S.pinSrc=source||"";S.items=[it];S.total=1;S.hasNext=false;S.page=0;S.cursors=[null];S.loading=false;S.sel=-1;S.last=null;S.gscroll=null;renderList();x=0;
   }
-  select(x,true);
-  if(kind==="pr"){S.tab="prs";S.prView=n;loadChat("pr",n);loadFeedback(n);loadBranch(n)}else S.tab=tab||"analysis";
-  renderDetail();
+  select(x,true,kind==="pr"?{tab:"prs",pr:n}:{tab});   // the tab is set before the first render
+  if(kind==="pr"&&S.items[x]?.related.some(p=>p.number===n)){loadChat("pr",n);loadFeedback(n);loadBranch(n)}
 }
 $("#queue").addEventListener("click",e=>{const b=e.target.closest(".qi[data-qk]");if(!b)return;$(".app").classList.remove("drawer");
-  jumpTo(b.dataset.qk,+b.dataset.qn,+b.dataset.qp||null,b.dataset.qc==="1"&&b.dataset.qk==="issue"?"chat":null)});
-$("#ubody").addEventListener("click",e=>{const r=e.target.closest(".urow");if(r)jumpTo(r.dataset.uk,+r.dataset.un,+r.dataset.up||null)});
-$("#ubody").addEventListener("keydown",e=>{if(e.key==="Enter"){const r=e.target.closest(".urow");if(r)jumpTo(r.dataset.uk,+r.dataset.un,+r.dataset.up||null)}});
+  jumpTo(b.dataset.qk,+b.dataset.qn,+b.dataset.qp||null,b.dataset.qc==="1"&&b.dataset.qk==="issue"?"chat":null,"Opened from the queue")});
+$("#ubody").addEventListener("click",e=>{const r=e.target.closest(".urow");if(r)jumpTo(r.dataset.uk,+r.dataset.un,+r.dataset.up||null,null,"Opened from the usage list")});
+$("#ubody").addEventListener("keydown",e=>{if(e.key==="Enter"){const r=e.target.closest(".urow");if(r)jumpTo(r.dataset.uk,+r.dataset.un,+r.dataset.up||null,null,"Opened from the usage list")}});
 $("#spend").onclick=async()=>{await loadUsage(0);drawUsage();$("#umod").classList.add("on")};
 $("#umod").onclick=e=>{if(e.target.id==="umod")$("#umod").classList.remove("on")};

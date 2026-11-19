@@ -9,8 +9,8 @@ const planOf=()=>S.plan[repo()]||{};
 async function loadPlanner(){S.plan[repo()]=(await api(`/api/planner?repo=${encodeURIComponent(repo())}&kind=issue`).catch(()=>({entries:planOf()}))).entries||{};$("#plCount").textContent=Object.keys(planOf()).length||""}
 async function load(reset){
   if(S.mode==="planner")return showPlanner();
-  if(reset){S.cursors=[null];S.page=0}
-  const seq=++S.seq;S.loading=true;S.sel=-1;S.pin=false;
+  if(reset){S.cursors=[null];S.page=0;S.last=null;S.gscroll=null}
+  const seq=++S.seq;S.loading=true;S.sel=-1;S.pin=false;S.pinSrc="";
   try{localStorage.repo=repo()}catch{}
   $("#items").innerHTML=Array(8).fill('<div class="skel"></div>').join("");syncPager();
   try{
@@ -32,11 +32,15 @@ function syncPager(){
   $("#pinfo").textContent=S.items.length&&S.mode!=="planner"?`Page ${S.page+1} \u00b7 ${S.total.toLocaleString()} total`:"";
   const pl=S.mode==="planner";$(".listpane").classList.toggle("planner",pl);
   $("#tabIssues").setAttribute("aria-selected",!pl);$("#tabPlanner").setAttribute("aria-selected",pl);
-  $("#vtitle").textContent=pl?(S.planTag?PLAN_TAG[S.planTag]:"Planned for later"):S.pin?"Opened from the usage list":S.loading&&!S.total?"Open issues":`${S.total.toLocaleString()} open issues`;$("#vcount").textContent=pl?`${S.items.length} set aside`:"";
+  $("#vtitle").textContent=pl?(S.planTag?PLAN_TAG[S.planTag]:"Planned for later"):S.pin?(S.pinSrc||"Single issue"):S.loading&&!S.total?"Open issues":`${S.total.toLocaleString()} open issues`;
+  const pq=pl&&$("#q").value.trim();$("#vcount").textContent=pl?(pq?`${planVis().length} of ${S.items.length} set aside`:`${S.items.length} set aside`):"";
+  $("#sort").disabled=pl;$("#sort").title=pl?"Planned for later is listed by the date you set each issue aside":"";
+  if(typeof updateTitle==="function")updateTitle();
   const todo=S.items.filter(i=>!i.verdict&&!busy("issue",i.number)).length;
   const u=S.usage,bk=u&&u.by_kind&&u.by_kind.issue,per=bk&&bk.runs?bk.cost/bk.runs:u&&u.runs?u.cost/u.runs:0,est=per&&todo?per*todo:0;
-  $("#batch").innerHTML=`${ic("play",14)}Analyze page${est?`<span class="est">~${money(est)}</span>`:""}`;$("#batch").disabled=S.loading||!todo;
-  $("#batch").title=todo?`${todo} not analyzed yet${est?`, about ${money(est)} at your average cost per analysis`:""}`:"Everything on this page is analyzed";
+  const bs=typeof batchState==="function"?batchState():null;
+  $("#batch").innerHTML=bs?`<span class="spin"></span>Analyzing ${bs.done} of ${bs.total}`:`${ic("play",14)}Analyze page${est?`<span class="est">~${money(est)}</span>`:""}`;$("#batch").disabled=S.loading||!todo||!!bs;
+  $("#batch").title=bs?`Analyzing ${bs.done} of ${bs.total} issues from this page. Two run at a time.`:todo?`${todo} not analyzed yet${est?`, about ${money(est)} at your average cost per analysis`:""}`:"Everything on this page is analyzed";
 }
 
 /* ----- list ----- */
@@ -56,15 +60,19 @@ function whenOf(i){const byNew=["created","oldest"].includes($("#sort").value);c
 function planBar(){
   const e=Object.values(planOf());if(!e.length)return "";
   return `<div class="pltags">${[["",`All`,e.length],...Object.entries(PLAN_TAG).map(([k,l])=>[k,l,e.filter(x=>x.tag===k).length])].filter(r=>!r[0]||r[2]).map(([k,l,n])=>`<button class="btn sm" data-pltag="${k}" aria-pressed="${S.planTag===k}">${esc(l)}<span class="ct">${n}</span></button>`).join("")}</div>`}
+// Planned for later has no server query: the search box filters it here, by title.
+const planVis=()=>{const q=$("#q").value.trim().toLowerCase();return S.items.map((i,x)=>[i,x]).filter(([i])=>!q||(i.title+" #"+i.number).toLowerCase().includes(q))};
 function renderList(){
   const el=$("#items");
   if(!S.items.length&&S.mode==="planner"){el.innerHTML=`<div class="empty"><b>Nothing here yet</b>Open an issue and choose <b>Set aside</b> to park it. It leaves your issue list until you move it back.</div>`;syncPager();queue();return}
+  if(S.mode==="planner"&&!planVis().length){el.innerHTML=planBar()+`<div class="empty"><b>No planned issue matches</b>Nothing set aside has that in its title. <button class="btn sm" id="clr" style="margin-top:10px">Clear search</button></div>`;
+    $("#clr").onclick=()=>{$("#q").value="";try{sessionStorage.q=""}catch{}renderList()};syncPager();queue();return}
   if(!S.items.length){el.innerHTML=`<div class="empty"><b>No issues here</b>Nothing matches this view and search. <button class="btn sm" id="clr" style="margin-top:10px">Clear search</button></div>`;
     $("#clr").onclick=()=>{$("#q").value="";load(true)};syncPager();queue();return}
-  el.innerHTML=(S.mode==="planner"?planBar():"")+(S.pin?`<div class="pinbar"><span>Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+S.items.map((i,x)=>{
+  el.innerHTML=(S.mode==="planner"?planBar():"")+(S.pin?`<div class="pinbar"><span>${esc(S.pinSrc?S.pinSrc+". ":"")}Showing only issue #${S.items[0].number}.</span><button class="btn sm" id="unpin">Back to all issues</button></div>`:"")+(S.mode==="planner"?planVis():S.items.map((i,x)=>[i,x])).map(([i,x])=>{
     const b=busy("issue",i.number),v=i.verdict,pl=S.mode==="planner"&&planOf()[i.number];
     const bits=[prChip(i.related),i.comments>0?`<span>${ic("comment",14)}${i.comments}</span>`:"",whenOf(i),chips(i.brief)].filter(Boolean).join("");
-    return `<div class="item${S.fresh&&S.fresh.has(i.number)?" enter":""}" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
+    return `<div class="item${S.fresh&&S.fresh.has(i.number)?" enter":""}${i.number===S.last&&x!==S.sel?" last":""}" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
       <div><div class="t1">${b||v?`<span class="st ${v||""}">${b?'<span class="spin"></span>':ic(VI[v],16)}</span>`:""}<span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
       ${pl?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[pl.tag]||pl.tag,pl.tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(pl.ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${pl.note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(pl.note)}</span></div>`:""}`:""}
       <div class="t2">${bits}</div></div>
@@ -95,14 +103,24 @@ const tk=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":String(n
 const money=v=>v==null?"n/a":"$"+(+v).toFixed(2);
 /* A finished issue (closed, or set aside) leaves the grid: its card drops, then the next issue from the same query takes its place. */
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function retire(it){
-  const i=S.items.indexOf(it);if(i<0)return;
-  showGrid();await wait(260);                       // let the grid appear first
-  const card=$$(".item")[i],box=$("#items");
-  if(card){box.classList.add("dropping");card.classList.add("drop");await wait(560);box.classList.remove("dropping")}
-  const j=S.items.indexOf(it);if(j<0)return;        // the list changed meanwhile
-  S.items.splice(j,1);if(S.mode==="issues")S.total=Math.max(0,S.total-1);renderList();
+const detailOpen=()=>$(".app").classList.contains("screen-detail");
+// now: the grid is already showing (or the item is not on screen), so skip the wait for the grid to appear.
+async function retire(it,now){
+  if(!S.items.includes(it))return;
+  if(!now){showGrid();await wait(260)}              // let the grid appear first
+  const card=$$(".item")[S.items.indexOf(it)],box=$("#items");
+  if(card&&!detailOpen()){box.classList.add("dropping");card.classList.add("drop");await wait(560);box.classList.remove("dropping")}
+  const j=S.items.indexOf(it);                       // the list may have changed meanwhile
+  if(j>=0){S.items.splice(j,1);if(S.sel>j)S.sel--;else if(S.sel===j)S.sel=-1;if(S.mode==="issues")S.total=Math.max(0,S.total-1)}
+  renderList();
   await topUp();
+}
+// A finished issue (closed, merged-closed, set aside): drops from the grid at once. If its detail is open, say so and drop it when you go back.
+function retireDone(it,message){
+  if(!S.items.includes(it))return;
+  if(detailOpen()&&S.items[S.sel]===it){it.done=true;toast(message,{action:{label:"Back to issues",fn:()=>showGrid()},ms:12000});return}
+  if(message)toast(message);
+  retire(it,true);
 }
 // Fill the page back up to the chosen size. Issues set aside for later are skipped, so a page can come up short.
 async function topUp(){
@@ -114,20 +132,86 @@ async function topUp(){
     if(!r)break;
     if(seq!==S.seq)return;
     const have=new Set(S.items.map(x=>x.number)),add=r.items.filter(x=>!planOf()[x.number]&&!have.has(x.number));
+    S.total=Math.max(0,S.total-r.items.filter(x=>planOf()[x.number]).length);   // set-aside issues are not in this list
     S.items.push(...add);add.forEach(x=>fresh.add(x.number));S.hasNext=r.hasNext;S.endCursor=r.endCursor;
   }
-  if(fresh.size){S.fresh=fresh;renderList();loadPrStates();S.fresh=null}
+  if(fresh.size){S.fresh=fresh;renderList();loadPrStates();S.fresh=null}else syncPager();
 }
-/* Two screens: the card grid, and one issue filling the window. */
-function showGrid(){$(".app").classList.remove("screen-detail");$("#detail").classList.remove("open");S.sel=-1;$$(".item").forEach(r=>r.setAttribute("aria-selected","false"));renderDetail()}
-async function select(x,scroll){
-  if(x<0||x>=S.items.length)return;$(".app").classList.add("screen-detail");if(S.items[S.sel]!==S.items[x])S.prView=null;S.sel=x;
-  $$(".item").forEach(r=>r.setAttribute("aria-selected",+r.dataset.x===x));
-  if(scroll)$$(".item")[x]?.scrollIntoView({block:"nearest"});
-  const it=S.items[x];renderDetail();$("#detail").classList.add("open");watch(it);
-  await Promise.all([getHist("issue",it.number),getReport("issue",it.number),...it.related.filter(p=>p.verdict).flatMap(p=>[getReport("pr",p.number),getHist("pr",p.number)])]);
+/* An issue closed on GitHub outside the app: every 3 minutes, while the page is in front, check the visible cards. */
+let staleBusy=false;
+async function staleCheck(){
+  if(staleBusy||document.hidden||S.mode!=="issues"||S.loading)return;
+  staleBusy=true;const rp=repo();
+  try{for(const it of S.items.slice(0,9)){
+    if(document.hidden||S.mode!=="issues"||repo()!==rp)break;
+    const d=await api(`/api/issue?repo=${encodeURIComponent(rp)}&kind=issue&number=${it.number}`).catch(()=>null);
+    if(d&&d.state==="CLOSED"&&S.items.includes(it)&&repo()===rp)retireDone(it,`Issue #${it.number} was closed on GitHub`)}
+  }finally{staleBusy=false}
+}
+setInterval(staleCheck,18e4);
+/* Auto-run: a step that is obviously next starts by itself, with a visible countdown and a Cancel button.
+   - an issue with no analysis yet: the analysis, after 6 seconds
+   - an analyzed issue whose open PR has no review yet: the PR review, after 3 seconds
+   It is cancelled by Cancel, by leaving the issue (Home, another issue), by starting the step by hand, or when the window
+   is not in front. Once cancelled, that step does not auto-run again in this session. */
+S.autoOff=S.autoOff||{};
+const autoKey=a=>repo()+"#"+a.what+(a.t||a.n);
+function autoPlan(it){
+  if(S.mode!=="issues"||planOf()[it.number]||it.state==="CLOSED"||document.hidden||S.viewTs[it.number])return null;
+  const n=it.number,R=S.reports["issue"+n]?.report;
+  if(S.tab!=="analysis")return null;   // the countdown sits in the analysis tab
+  if(!R)return busy("issue",n)?null:{what:"issue",n,sec:6,label:"Analyzing"};
+  if(R.verdict==="close")return null;
+  const t=reviewTarget(it,R);
+  if(!t||S.reports["pr"+t]?.report||busy("pr",t))return null;
+  return {what:"pr",n,t,sec:3,label:`Reviewing PR #${t}`};
+}
+function cancelAuto(remember,why){
+  if(!S.auto)return;clearInterval(S.auto.tm);if(remember===true)S.autoOff[autoKey(S.auto)]=true;S.auto=null;
+  $$("#autoRun").forEach(e=>e.remove());if(why)toast("Auto-run stopped: "+why);
+}
+function autoLabel(){return `${ic("play",14)}${S.auto.label} in ${Math.max(1,Math.ceil((S.auto.end-Date.now())/1000))}s<button class="btn sm" id="autoCancel">Cancel</button>`}
+function startAuto(it){
+  cancelAuto();
+  const plan=autoPlan(it);if(!plan||S.autoOff[autoKey(plan)])return;
+  S.auto={...plan,end:Date.now()+plan.sec*1000,tm:setInterval(()=>{
+    const cur=S.items[S.sel],a=S.auto,pl=cur&&autoPlan(cur);
+    if(!a||!cur||cur.number!==a.n||!detailOpen())return cancelAuto();
+    if(!pl||pl.what!==a.what||pl.t!==a.t)return cancelAuto(false,document.hidden?"the window was hidden":S.tab!=="analysis"?"you switched away from the Analysis tab":busy("issue",a.n)||(a.t&&busy("pr",a.t))?"another job started on it":"");
+    if(Date.now()>=a.end){cancelAuto();a.what==="issue"?analyze("issue",a.n):startReview(cur,a.t);return}
+    const el=$("#autoRun");if(el)el.innerHTML=autoLabel();
+  },250)};
+  renderDetail();
+}
+/* Two screens: the card grid, and one issue filling the window. Leaving an issue keeps its card marked and the grid where it was. */
+function showGrid(){
+  cancelAuto();const was=S.sel>=0?S.items[S.sel]:null;if(was)S.last=was.number;
+  $(".app").classList.remove("screen-detail");$("#detail").classList.remove("open");S.sel=-1;
+  $$(".item").forEach(r=>{r.setAttribute("aria-selected","false");r.classList.toggle("last",S.last!=null&&S.items[+r.dataset.x]?.number===S.last)});
+  renderDetail();
+  if(was){const box=$("#items");if(S.gscroll!=null)box.scrollTop=S.gscroll;else $(".item.last")?.scrollIntoView({block:"center"})}
+  S.items.filter(i=>i.done).forEach(i=>retire(i,true));
+}
+// opts.tab / opts.pr: where to land. Without them an issue always opens on Analysis. Set before the first render.
+async function select(x,scroll,opts){
+  if(x<0||x>=S.items.length)return;opts=opts||{};const it=S.items[x],was=detailOpen();
+  if(S.auto&&S.auto.n!==it.number)cancelAuto();
+  if(!was||S.sel!==x){S.tab=opts.tab||"analysis";S.prView=opts.pr||null}else if(opts.tab){S.tab=opts.tab;if(opts.pr)S.prView=opts.pr}
+  const split=innerWidth>=1100&&it.related.length>0;
+  if(split&&S.tab==="prs"){S.tab="analysis";S.focusPr=true}      // wide screens show the PRs beside the issue
+  if(!was)$$(".item")[x]?.scrollIntoView({block:"nearest"});
+  S.gscroll=was?null:$("#items").scrollTop;S.last=it.number;
+  $(".app").classList.add("screen-detail");S.sel=x;
+  $$(".item").forEach(r=>{r.setAttribute("aria-selected",+r.dataset.x===x);r.classList.remove("last")});
+  renderDetail();$("#detail").classList.add("open");watch(it);
+  if(S.focusPr){S.focusPr=false;const c=$(".dpr");if(c){c.tabIndex=-1;c.scrollIntoView({block:"start"});c.focus({preventScroll:true})}}
+  const rest=Promise.all([getHist("issue",it.number),...it.related.filter(p=>p.verdict).flatMap(p=>[getReport("pr",p.number),getHist("pr",p.number)])]);
+  await getReport("issue",it.number);
+  let early=false;
+  if(S.items[S.sel]===it&&!S.reports["issue"+it.number]?.report){early=true;renderDetail();startAuto(it)}   // nothing else is needed to know the analysis is next
+  await rest;
   loadCheckout(it);loadWorkflows(it);loadChat("issue",it.number);loadSince(it);
-  if(S.items[S.sel]===it)renderDetail();
+  if(S.items[S.sel]===it){renderDetail();if(!early)startAuto(it)}
 }
 const EV={yes:["Yes","yes","check"],no:["No","no","x"],unknown:["Unknown","warn","help"],no_test:["No test","warn","alert"],not_applicable:["Not applicable","","minus"],unable:["Unable to","warn","help"]};
 const ev=(l,v)=>{const [t,c,i]=EV[v]||[v,"","minus"];return `<div class="ev ${c}"><span class="ei">${ic(i,14)}</span><div><small>${l}</small><b>${esc(t)}</b></div></div>`};

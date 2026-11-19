@@ -159,3 +159,9 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 
 button.brand{background:none;border:0;color:inherit;font:inherit;font-weight:700;font-size:15px;letter-spacing:-.01em;cursor:pointer;text-align:left;width:100%;border-radius:8px}
 button.brand:hover{background:var(--canvas)}
+
+.navrow{display:flex;align-items:center;gap:9px;width:100%;margin:0 0 8px;padding:7px 8px;border:0;border-radius:8px;background:none;color:var(--ink2);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left}
+.navrow:hover{background:var(--canvas);color:var(--ink)}
+
+.autorun{display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;border-radius:8px;background:var(--accentbg);color:var(--accent);font-size:13px;font-weight:600}
+.autorun .i{flex:none}
