@@ -4,7 +4,15 @@ async function loadSessions(){
   const d=await api("/api/sessions").catch(()=>null);if(!d)return;
   S.sess={at:Date.now(),d};drawSessions();
 }
+/* On an issue: whether its Claude session is still open. A PR review started from it then asks that same session. */
+function sessChip(sid){
+  const x=sid&&S.sess&&S.sess.d.open.find(o=>o.sid===sid);if(!x)return "";
+  const left=x.expires_in==null?null:Math.max(0,x.expires_in-(Date.now()-S.sess.at)/1000);
+  return `<span class="sesschip" title="Claude is still open on this issue. Reviewing a PR from here asks this same session, so nothing is loaded again. It closes by itself after a few idle minutes; the conversation is kept."><span class="${x.state==="working"?"spin":"dot ok"}"></span>${x.state==="working"?"Claude is working":"Claude session open"+(left==null?"":` \u00b7 closes in ${mmss(left)}`)}</span>`}
+function drawChip(){const c=$("#sessChip");if(!c)return;const it=S.items[S.sel],ts=it&&S.viewTs[it.number];
+  c.innerHTML=it?sessChip(S.reports["issue"+it.number+(ts?"@"+ts:"")]?.meta?.session_id):""}
 function drawSessions(){
+  drawChip();
   const el=$("#lvSide"),c=$("#lvCount");if(!el||!S.sess)return;
   const {d,at}=S.sess,dt=(Date.now()-at)/1000,working=d.open.filter(x=>x.state==="working").length;
   c.textContent=d.open.length?`${d.open.length} of ${d.max}`:"";

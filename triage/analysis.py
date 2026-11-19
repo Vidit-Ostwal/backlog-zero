@@ -3,9 +3,10 @@ import json
 import re
 import threading
 import time
+import uuid
 from . import ci
 from . import live
-from . import live
+from . import structured as sj
 from .claude_runner import _claude_cmd, _tokens, stream_claude
 from .config import ALLOWED_TOOLS, BUDGET, DATA, DISALLOWED_TOOLS, GATE_LIMIT, MODEL, TIMEOUT, WORK
 from .feedback import feedback_for_prompt, pr_feedback
@@ -32,6 +33,8 @@ def chat_run(repo, kind, number, message, ts=None):
         log(job, "step", "Reopening the session", "Reopening the session")
         try:
             dest, sid, meta = ensure_session_dir(repo, kind, number, ts)
+            if live.get(sid):
+                log(job, "step", "Session is open, sending your message", "Thinking")
             name = live.session_name(kind, number, meta, load_report(key, ts))
             strip = [(str(dest) + "/", "")]
             clone = WORK / repo.replace("/", "__")
@@ -195,12 +198,32 @@ def _check_ci(repo, number):
         pass
 
 
+def _live_report(s, prompt, schema, job, strip):
+    """Ask an open session for a report. The schema is in the prompt, not on the command line, so the reply is checked here
+    and a reply that does not match goes back to the same session once. Returns (final, report, stderr, timed_out, sid, problems)."""
+    final, _, stderr, timed_out, sid = live.turn(s, prompt + sj.ask(schema), job, strip)
+    bad = []
+    for attempt in range(2):
+        if timed_out:
+            return final, None, stderr, True, sid, bad
+        report = sj.extract(((final or {}).get("result") or ""), schema)
+        bad = sj.problems(report, schema) if report else ["no JSON object in the reply"]
+        if not bad:
+            return final, report, stderr, False, sid, []
+        if attempt == 0:
+            log(job, "step", "The report did not match the format, asking again", "Writing the report")
+            final, _, stderr, timed_out, sid = live.turn(
+                s, "Your reply did not match the schema: " + "; ".join(bad) + ". Reply again with ONLY the corrected JSON object.", job, strip)
+    return final, None, stderr, False, sid, bad
+
+
 def analyze(repo, kind, number, sid_resume=None, parent=None):
     key = key_for(repo, kind, number)
     mode = "resume" if sid_resume else "new"
+    reuse = bool(kind == "pr" and sid_resume and live.get(sid_resume))   # the issue's Claude session is still open: ask it directly
     job = new_job(key)
     job.update(kind=kind, number=number, issue=parent)
-    clone, wts = None, []
+    clone, wts, live_sid_holder = None, [], []
     job["_dirs"] = wts
 
     def cleanup():
@@ -251,7 +274,11 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                     rebase["comment"] = conflict_comment((meta.get("author") or {}).get("login", "there"), rebase["base"], rebase["files"])
                 meta["comments"] = [{"author": (c.get("author") or {}).get("login"), "body": c.get("body", "")[:1500]}
                                     for c in meta.get("comments", [])[-10:]]
-                if sid_resume:
+                if reuse:
+                    live.hold(sid_resume)           # not idle while the checkouts are prepared
+                    log(job, "step", f"Using the open session of issue #{parent}", "No need to start Claude again")
+                    extra, preface, head_note = [], PREFACE_SAME.format(issue=parent), "(the PR branch; use absolute paths)"
+                elif sid_resume:
                     issue_head = wt_dir / f"{key_for(repo, 'issue', parent)}-head"
                     log(job, "step", f"Reopening the session of issue #{parent}")
                     add_worktree(clone, repo, issue_head, "origin/HEAD")
@@ -309,23 +336,61 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                                              meta=json.dumps(meta, indent=1)[:20000])
                 sha, extra, schema = None, [], ISSUE_SCHEMA
 
-            if sid_resume:
+            if reuse and not live.get(sid_resume):
+                reuse = False                       # it closed while we were preparing: resume it the usual way
+                issue_head = wt_dir / f"{key_for(repo, 'issue', parent)}-head"
+                add_worktree(clone, repo, issue_head, "origin/HEAD")
+                wts.append(issue_head)
+                strip.append((str(issue_head) + "/", "issue/"))
+                cwd = issue_head
+                extra = ["--resume", sid_resume, "--add-dir", str(head_dir), "--add-dir", str(base_dir)]
+            if sid_resume and not reuse:
                 live.close(sid_resume, "replaced")    # two processes must never share one session
             cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
                    "--allowedTools", ALLOWED_TOOLS, "--disallowedTools", DISALLOWED_TOOLS,
                    "--max-budget-usd", str(BUDGET)] + extra
             if MODEL:
                 cmd += ["--model", MODEL]
-            log(job, "step", "Continuing the issue's session" if sid_resume else "Starting a new Claude session",
+            log(job, "step", "Asking the open session" if reuse else "Continuing the issue's session" if sid_resume else "Starting a new Claude session",
                 "Reading the issue" if kind == "issue" else "Reading the diff")
             t0 = time.time()
-            final, structured, stderr, timed_out, sid = stream_claude(cmd, cwd, prompt, job, strip)
-            if timed_out:
-                raise RuntimeError(f"Timed out after {TIMEOUT // 60} min")
-            report = (final or {}).get("structured_output") or structured
-            if report is None and isinstance((final or {}).get("result"), str):
-                m = re.search(r"\{.*\}", final["result"], re.S)
-                report = json.loads(m.group(0)) if m else None
+            if reuse or kind == "issue":
+                # Kept open afterwards: the next step (a chat, or the review of a PR) goes to this same process.
+                if reuse:
+                    sid, s = sid_resume, live.get(sid_resume)
+                    if s is None:
+                        raise RuntimeError("The issue's session closed just now. Try again.")
+                else:
+                    sid = str(uuid.uuid4())
+                    i = cmd.index("--json-schema")
+                    base = cmd[:i] + cmd[i + 2:]       # no schema flag: it cannot change between turns of one session
+                    live_sid_holder.append(sid)
+                    s = live.ensure(sid, base + ["--session-id", sid, "--add-dir", str(wt_dir)], cwd,
+                                    live.session_name(kind, number, {"title": meta.get("title")}, None), repo, kind, number)
+                held = list(wts) if kind == "issue" or reuse else []
+                if held:
+                    wts.clear()             # they belong to the open session now and are removed when it closes
+                    live.add_cleanup(sid, lambda: [drop_worktree(clone, repo, w) for w in held])
+                try:
+                    final, report, stderr, timed_out, sid, bad = _live_report(s, prompt, schema, job, strip)
+                except live.Gone:
+                    raise RuntimeError("The Claude session ended before it answered. Try again.")
+                if timed_out:
+                    raise RuntimeError(f"Timed out after {TIMEOUT // 60} min")
+                if final and report is None:
+                    raise RuntimeError("The report did not match the format: " + "; ".join(bad))
+                if final:                       # a session keeps one running total: count only this turn
+                    total = final.get("total_cost_usd") or 0
+                    final = {**final, "total_cost_usd": max(0, total - getattr(s, "cost_mark", 0))}
+                    s.cost_mark = total
+            else:
+                final, structured, stderr, timed_out, sid = stream_claude(cmd, cwd, prompt, job, strip)
+                if timed_out:
+                    raise RuntimeError(f"Timed out after {TIMEOUT // 60} min")
+                report = (final or {}).get("structured_output") or structured
+                if report is None and isinstance((final or {}).get("result"), str):
+                    m = re.search(r"\{.*\}", final["result"], re.S)
+                    report = json.loads(m.group(0)) if m else None
             enforce_gate(kind, report, gate, rel_full, job)
             if kind == "pr":
                 enforce_feedback(report, fb, job)
@@ -369,6 +434,10 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                    issue=number if kind == "issue" else parent, pr=number if kind == "pr" else None)
         except Exception as e:  # noqa: BLE001
             log(job, "error", f"Stopped: {str(e)[:300]}", "Failed")
+            if reuse and sid_resume:
+                live.hold(sid_resume, False)
+            if kind == "issue" and live_sid_holder:
+                live.close(live_sid_holder[0], "error")
             cleanup()
             job.update(status="error", error=str(e)[:800])
             notify("analysis", f"{'Review of PR' if kind == 'pr' else 'Analysis of issue'} #{number} failed", str(e), "error",

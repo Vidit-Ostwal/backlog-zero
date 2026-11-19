@@ -98,6 +98,34 @@ def close(sid, reason="user"):
     return bool(s)
 
 
+def hold(sid, on=True):
+    """Keep an open session from being closed as idle (or evicted) while the app prepares its next message."""
+    with _lock:
+        s = _open.get(sid)
+        if s:
+            s.busy = on
+            s.last_used = time.time()
+        return bool(s)
+
+
+def add_cleanup(sid, fn):
+    """Run `fn` as well when the session closes (the folders a later turn of the same session worked in)."""
+    with _lock:
+        s = _open.get(sid)
+        if not s:
+            return False
+        prev = s.on_close
+
+        def both():
+            for f in (prev, fn):
+                try:
+                    f and f()
+                except Exception:  # noqa: BLE001
+                    pass
+        s.on_close = both
+        return True
+
+
 def ensure(sid, cmd, cwd, name, repo, kind, number, on_close=None):
     """The open session for `sid`, started if there is none. Makes room first when too many are open."""
     with _lock:

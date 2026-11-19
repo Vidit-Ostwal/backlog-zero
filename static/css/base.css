@@ -154,3 +154,6 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 .item .aside[aria-pressed=true]{color:var(--accent)}.item .aside[aria-pressed=true] svg{fill:currentColor}
 .items>.item .t1{padding-right:26px}
 @media(hover:none){.item .aside{opacity:1}}
+
+.sesschip{display:inline-flex;align-items:center;gap:6px;color:var(--merge);font-weight:500}
+.sesschip .spin{width:12px;height:12px}
