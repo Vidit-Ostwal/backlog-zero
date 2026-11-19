@@ -147,3 +147,10 @@ select{border:1px solid var(--line);background:var(--surface);border-radius:8px;
 @keyframes cardDrop{0%{transform:none;opacity:1}22%{transform:translateY(-10px) rotate(-1.5deg);opacity:1}100%{transform:translateY(70vh) rotate(8deg);opacity:0}}
 @keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.item.drop,.item.enter{animation-duration:.01s}}
+
+.item .aside{position:absolute;top:10px;right:10px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:var(--mute);cursor:pointer;opacity:0;transition:opacity .12s,background .12s,color .12s}
+.item:hover .aside,.item:focus-within .aside,.item .aside[aria-pressed=true]{opacity:1}
+.item .aside:hover{background:var(--canvas);color:var(--accent)}
+.item .aside[aria-pressed=true]{color:var(--accent)}.item .aside[aria-pressed=true] svg{fill:currentColor}
+.items>.item .t1{padding-right:26px}
+@media(hover:none){.item .aside{opacity:1}}

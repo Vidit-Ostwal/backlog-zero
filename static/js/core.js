@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const P={check:'<path d="M3 8.5l3.2 3L13 4.5"/>',x:'<path d="M4 4l8 8M12 4l-8 8"/>',
  pr:'<circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="12.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 10.8V6.5a2 2 0 00-2-2H8"/>',
- comment:'<path d="M2.5 3.5h11v7h-5l-3 2.5v-2.5h-3z"/>',clock:'<circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/>',
+ comment:'<path d="M2.5 3.5h11v7h-5l-3 2.5v-2.5h-3z"/>',bookmark:'<path d="M4.5 2.5h7v11L8 10.8 4.5 13.5z"/>',clock:'<circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/>',
  ext:'<path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/>',copy:'<rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 10.5V3.5a1 1 0 011-1h7"/>',
  play:'<path d="M5 3.5v9l7-4.5z"/>',search:'<circle cx="7" cy="7" r="4.3"/><path d="M10.2 10.2L13.5 13.5"/>',
  list:'<path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1"/>',link:'<path d="M6.8 9.2a2.6 2.6 0 003.7 0l2-2a2.6 2.6 0 00-3.7-3.7l-.6.6M9.2 6.8a2.6 2.6 0 00-3.7 0l-2 2a2.6 2.6 0 003.7 3.7l.6-.6"/>',

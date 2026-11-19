@@ -7,7 +7,7 @@ $("#tabIssues").onclick=()=>{if(S.mode!=="issues")showIssues()};$("#tabPlanner")
 try{S.size=+localStorage.pageSize||9}catch{}
 $("#psize").value=S.size;$("#psize").onchange=()=>{S.size=+$("#psize").value;try{localStorage.pageSize=S.size}catch{}load(true)};
 $("#next").onclick=()=>go(1);$("#prev").onclick=()=>go(-1);
-$("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const pt=e.target.closest("[data-pltag]");if(pt){showPlanner(pt.dataset.pltag);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
+$("#items").addEventListener("click",e=>{if(e.target.closest("#unpin")){load(true);return}const pt=e.target.closest("[data-pltag]");if(pt){showPlanner(pt.dataset.pltag);return}const ab=e.target.closest("[data-aside]");if(ab){e.stopPropagation();const it=S.items[+ab.dataset.aside];if(it)setAside(it);return}const r=e.target.closest(".item");if(r)select(+r.dataset.x)});
 $("#items").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.classList.contains("item"))select(+e.target.dataset.x)});
 $("#help").onclick=()=>$("#hbox").classList.add("on");$("#hbox").onclick=()=>$("#hbox").classList.remove("on");
 document.addEventListener("keydown",e=>{

@@ -67,7 +67,8 @@ function renderList(){
     return `<div class="item${S.fresh&&S.fresh.has(i.number)?" enter":""}" role="option" tabindex="0" data-x="${x}" aria-selected="${x===S.sel}">
       <div><div class="t1">${b||v?`<span class="st ${v||""}">${b?'<span class="spin"></span>':ic(VI[v],16)}</span>`:""}<span class="n">#${i.number}</span><span class="tt">${esc(i.title)}</span></div>
       ${pl?`<div class="t2" style="margin-top:4px">${bdg(PLAN_TAG[pl.tag]||pl.tag,pl.tag==="no_action"?"mute":"warn")}<span>Set aside ${esc(pl.ts)}</span>${i.state==="CLOSED"?bdg("Closed on GitHub","mute"):""}</div>${pl.note?`<div class="t2" style="margin-top:2px"><span class="tt">${esc(pl.note)}</span></div>`:""}`:""}
-      <div class="t2">${bits}</div></div></div>`}).join("");
+      <div class="t2">${bits}</div></div>
+      <button class="aside" data-aside="${x}" title="${pl?"Move back to your issues":"Set aside for later"}" aria-label="${pl?"Move back to your issues":"Set aside for later"}" aria-pressed="${!!pl}">${ic("bookmark",15)}</button></div>`}).join("");
   syncPager();queue();
 }
 function queue(){
