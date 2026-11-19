@@ -245,10 +245,19 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 try:
                     if route == "/api/rules/remove":
-                        rules.remove_rule(str(b.get("target")), int(b.get("index", -1)))
+                        idx = b.get("index")
+                        if b.get("target") not in ("issue", "pr"):
+                            return self.send_json({"error": "Say which prompt the rule is in: issue or pr."}, 400)
+                        if isinstance(idx, bool) or not isinstance(idx, int):
+                            return self.send_json({"error": "Say which rule to remove by its position in the list."}, 400)
+                        rules.remove_rule(b["target"], idx)
                         return self.send_json(rules.list_rules())
-                    if not REPO_RE.match(b.get("repo", "")) or b.get("kind") not in ("pr", "issue") or int(b.get("number", 0)) <= 0:
-                        return self.send_json({"error": "bad request"}, 400)
+                    if not REPO_RE.match(str(b.get("repo", ""))):
+                        return self.send_json({"error": "Pick a repository as owner/name first."}, 400)
+                    if b.get("kind") not in ("pr", "issue"):
+                        return self.send_json({"error": "Say whether this is an issue or a PR."}, 400)
+                    if int(b.get("number", 0)) <= 0:
+                        return self.send_json({"error": "Give the issue or PR number."}, 400)
                     repo, kind, number = b["repo"], b["kind"], int(b["number"])
                     if route == "/api/rules/suggest":
                         rules.suggest_rules(repo, kind, number, str(b.get("ts") or ""))
@@ -262,9 +271,9 @@ class Handler(BaseHTTPRequestHandler):
                     elif route == "/api/rules/discard":
                         rules.discard_draft(key_for(repo, kind, number))
                     else:
-                        return self.send_json({"error": "not found"}, 404)
+                        return self.send_json({"error": "That rules action does not exist."}, 404)
                     return self.send_json({"ok": True})
-                except ValueError as e:
+                except (TypeError, ValueError) as e:
                     return self.send_json({"error": str(e)}, 400)
             if route == "/api/planner":
                 b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")

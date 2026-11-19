@@ -252,6 +252,10 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(rules.list_rules()["pr"], [])
         with self.assertRaises(ValueError):
             rules.apply_rules([{"target": "nope", "rule": "x"}])
+        with self.assertRaisesRegex(ValueError, "issue or pr"):
+            rules.remove_rule("nope", 0)
+        with self.assertRaisesRegex(ValueError, "already gone"):
+            rules.remove_rule("pr", 5)
 
     def test_rules_reach_the_prompt_before_untrusted_data_and_braces_survive(self):
         from triage import prompts, rules

@@ -60,7 +60,7 @@ def apply_rules(items):
 
 def remove_rule(target, index):
     if target not in FILES:
-        raise ValueError("Unknown prompt.")
+        raise ValueError("Say which prompt the rule is in: issue or pr.")
     with ledger_lock:
         cur = read_rules(FILES[target])
         if not 0 <= index < len(cur):
