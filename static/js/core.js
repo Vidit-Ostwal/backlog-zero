@@ -19,6 +19,8 @@ const P={check:'<path d="M3 8.5l3.2 3L13 4.5"/>',x:'<path d="M4 4l8 8M12 4l-8 8"
 const ic=(n,s)=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true"${s?` style="width:${s}px;height:${s}px"`:""}>${P[n]}</svg>`;
 
 const VT={merge:"Fix ready to merge",needs_changes:"Fix needs work",needs_human:"Needs a fix",close:"Close",needs_info:"Needs info"};
+const VTP={merge:"Ready to merge",needs_changes:"Needs changes",needs_human:"Needs a maintainer",close:"Close",needs_info:"Needs info"};   // the same verdicts read differently on a PR
+const vt=(v,kind)=>(kind==="pr"?VTP:VT)[v]||v;
 const VI={merge:"check",needs_changes:"alert",needs_human:"flag",close:"x",needs_info:"help"};
 const VCLS={needs_human:"vd-human",close:"vd-close",needs_info:"vd-info"};
 const day=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);

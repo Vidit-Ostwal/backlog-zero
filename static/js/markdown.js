@@ -39,3 +39,19 @@ ${R.fix_locations.map(x=>"- `"+x+"`").join("\n")}
 
 **Approach:** ${R.approach}
 ${R.failing_test&&R.failing_test.code?`\n**Failing test** (\`${R.failing_test.path}\`):\n\`\`\`python\n${R.failing_test.code}\n\`\`\`\n`:""}${rp?`\n**Related PRs:**\n${rp}\n`:""}${R.risks.length?`\n**Risks:**\n${R.risks.map(x=>"- "+x).join("\n")}\n`:""}`}
+
+/* Copy-as-markdown text of a PR review (same menu as the issue's). */
+function mdPr(p,R,gate){
+  const s=R.solves_issue||{},m=R.minimal||{},t=R.test_review||{},it=R.issue_test||{},li=a=>(a||[]).map(x=>"- "+x).join("\n");
+  return `### Review of PR #${p.number}: ${vt(R.verdict,"pr")}
+${R.summary||""}
+
+**Next step:** ${R.verdict_reason} (confidence: ${R.confidence})
+
+- Size: ${gate?pm(gate)+(gate.passes?"":", over the "+gate.limit+"-line gate"):"unknown"}
+- Minimal change: ${m.verdict||"unknown"}${m.note?". "+m.note:""}
+- Fixes the issue: ${s.verdict||"unknown"}${s.evidence?". "+s.evidence:""}
+- The issue's test: ran ${it.ran||"no"}, fails on main ${it.fails_on_base||"n/a"}, passes on the PR ${it.passes_on_branch||"n/a"}
+- Tests: ${t.sufficient||"unknown"}${t.note?". "+t.note:""}
+${(t.gaps||[]).length?`\n**Missing tests:**\n${li(t.gaps)}\n`:""}${R.impact?`\n**Impact:** ${R.impact}\n`:""}${(R.risks||[]).length?`\n**Risks:**\n${li(R.risks)}\n`:""}${R.review_comment?`\n**Suggested review comment:**\n${R.review_comment}\n`:""}`;
+}

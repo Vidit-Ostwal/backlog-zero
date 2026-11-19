@@ -1,4 +1,4 @@
-/* Pull requests: the compact list, the review page, check tiles, existing review comments, newer commits. */
+/* PRs: the compact list, the review page, check tiles, existing review comments, newer commits. */
 const MEAN_T={yes:["Yes","ok"],no:["No meaningful change","bad"],unclear:["Unclear","warn"]};
 const MIN_T={yes:["Yes, minimal","ok"],mostly:["Mostly minimal","warn"],no:["Not minimal","bad"]};
 const SOLVE_T={yes:["Fixes the issue","ok"],partially:["Fixes it partly","warn"],no:["Does not fix it","bad"],unknown:["Could not tell","mute"],not_applicable:["No linked issue","mute"]};
@@ -6,7 +6,7 @@ const SUFF_T={yes:["Tests are sufficient","ok"],partial:["Tests cover it partly"
 const TST_T=v=>({yes:"Yes",no:"No",unknown:"Unknown",no_test:"No test",not_applicable:"n/a"})[v]||v;
 function reviewHTML(pr,g){
   if(!pr)return"";
-  return `<div class="assess"><b>Review:</b> ${esc(pr.summary)}${pr.tests?`\nTest fails on base: ${esc(pr.tests.fails_on_base)}. Passes on branch: ${esc(pr.tests.passes_on_branch)}.`:""} Analyze again for the full review.</div>`;
+  return `<div class="assess"><b>Review:</b> ${esc(pr.summary)}${pr.tests?`\nTest fails on base: ${esc(pr.tests.fails_on_base)}. Passes on branch: ${esc(pr.tests.passes_on_branch)}.`:""} Review again for the full review.</div>`;
 }
 // CI on the PR's current commit: green, failing, still running, or not run because the workflows wait for approval.
 const CI_T={success:["Green","ok","check"],failure:["Failing","bad","x"],pending:["Running","warn","alert"],waiting:["Waiting for approval","warn","alert"],none:["No checks","mute","minus"]};
@@ -104,12 +104,26 @@ function comparedHTML(p,r2){
   const rv=c?.rv||{head:m.head_sha,base:m.rebase?.base_sha||(m.main_sha||"").slice(0,9),name:m.rebase?.base||"main"};
   return `<div class="mut" style="margin-top:6px;font-size:12.5px">This review compared PR commit <code>${esc(rv.head.slice(0,9))}</code>${rv.base?` with ${esc(rv.name)} commit <code>${esc(rv.base)}</code>`:""}.</div>`;
 }
-function reviewsHTML(p){
-  const hs=(S.hist["pr"+p.number]||[]).filter(x=>x.review_id);if(!hs.length)return"";
-  const n=hs[0].review_no,pairs=hs.filter(x=>x.review_id.slice(0,-2)===hs[0].review_id.slice(0,-2)).length;
-  return `<details style="margin-top:6px;font-size:12.5px" class="mut"><summary>Review <code>${esc(hs[0].review_id)}</code>: review ${n} of this PR${pairs>1?`, ${pairs} on these exact commits`:""}</summary>
-    <div style="margin-top:6px">Format: main commit, PR commit, then how many times that pair was reviewed.${hs.map(x=>`<div class="hrow"><code>${esc(x.review_id)}</code><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${x.mode==="resume"?"Continued session":"New session"}, ${money(x.cost)}</span></div>`).join("")}</div></details>`;
+// Past reviews of this PR, newest first: date, verdict, which session, and a way to open each one (like the issue's past analyses).
+function prHistHTML(p,cur){
+  const hs=S.hist["pr"+p.number]||[];if(hs.length<2)return"";
+  return det("hist"+p.number,`Past reviews (${hs.length})`,hs.map((x,i)=>`<div class="hrow"><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${vt(x.verdict,"pr")}</span>`:""}<span class="mut">${histMode(x,"pr")}, ${money(x.cost)}</span><span class="sp"></span>${(cur?cur===x.ts:i===0)?'<span class="mut">Showing</span>':`<button class="btn sm" data-viewpr="${p.number}@${x.ts}">View</button>`}</div>`).join(""),false);
 }
+async function viewPastPr(n,ts){S.viewTs["pr"+n]=ts;await getReport("pr",n,ts);renderDetail()}
+// The PR's own labels and review history are not in the issue's data: fetch them once when its page opens.
+const PRX={};
+function ensurePr(p){
+  const n=p.number;S.prLabels=S.prLabels||{};
+  if(S.prLabels[n]===undefined&&!PRX["l"+n]){PRX["l"+n]=1;loadPrLabels(p)}
+  if(S.hist["pr"+n]===undefined&&!PRX["h"+n]){PRX["h"+n]=1;getHist("pr",n).then(()=>S.prView===n&&renderDetail())}
+}
+async function loadPrLabels(p){
+  let l=null;
+  try{const d=await api(`/api/list?repo=${encodeURIComponent(repo())}&kind=pr&q=${encodeURIComponent('"'+p.title.replace(/["\\]/g," ")+'" in:title')}&size=20`);
+    const x=(d.items||[]).find(y=>y.number===p.number);if(x)l=x.labels||[]}catch{}
+  S.prLabels[p.number]=l;if(S.prView===p.number)renderDetail();
+}
+const prLabels=n=>(S.prLabels||{})[n]||[];
 // Dismissed for these exact commits: it comes back if the PR or its base branch moves again.
 const bannerKey=(p,c)=>`${repo()}#${p.number}:${c.cur.head}:${c.cur.base_sha||""}`;
 const bannerOff=k=>{if(S.bannerOff[k]!==undefined)return S.bannerOff[k];try{return S.bannerOff[k]=!!localStorage["bo:"+k]}catch{return false}};
@@ -120,14 +134,14 @@ function changedBanner(p,r2){
   if(c.prMoved)parts.push(sinceInner(p,r2)||`The PR has new commits (reviewed <code>${esc(c.rv.head.slice(0,9))}</code>, now <code>${esc(c.cur.head.slice(0,9))}</code>).`);
   if(c.baseMoved)parts.push(`${esc(c.cur.base)} has moved (reviewed <code>${esc(c.rv.base)}</code>, now <code>${esc(c.cur.base_sha.slice(0,9))}</code>).`);
   const hasSess=!!S.reports["issue"+S.items[S.sel]?.number]?.meta?.session_id;
-  return `<div class="oldban" style="margin-top:12px"><button class="xbtn" data-dismiss="${esc(bannerKey(p,c))}" aria-label="Hide this notice" title="Hide this notice. It comes back if the commits change again.">${ic("x",14)}</button><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Analyze it again so the review matches the latest code.
-    <div class="vact">${hasSess?`<button class="btn primary" data-pr="${p.number}" data-same="1" title="Continue the issue's Claude session">Re-run in issue session</button>`:""}<button class="btn${hasSess?"":" primary"}" data-pr="${p.number}">Re-run in new session</button></div></div></div>`;
+  return `<div class="oldban" style="margin-top:12px"><button class="xbtn" data-dismiss="${esc(bannerKey(p,c))}" aria-label="Hide this notice" title="Hide this notice. It comes back if the commits change again.">${ic("x",14)}</button><div><b>The commits this review compared have changed.</b> ${parts.join(" ")} Review again so the review matches the latest code.
+    <div class="vact"><button class="btn primary" data-pr="${p.number}"${hasSess?` data-same="1" title="Reviews again in the issue's Claude session (faster)"`:""}>${ic("play",14)}Review again</button>${hasSess?`<button class="btn" data-pr="${p.number}" title="Starts a fresh Claude session with no memory of the issue">Review again in a new session</button>`:""}</div></div></div>`;
 }
 function rebaseBanner(p,r2){   // what the app did before the review: the branch state against the latest base branch
   const r=r2?.meta?.rebase;if(!r)return"";
   if(r.status==="conflict")return `<div class="oldban" style="margin-top:12px"><div><b>Merge conflict with ${esc(r.base)}.</b> The branch could not be rebased onto the latest ${esc(r.base)} (${esc(r.base_sha)}), so it was reviewed as submitted. Conflicting files: ${r.files.map(f=>`<code>${esc(f)}</code>`).join(", ")}.
     <div class="assess" style="margin-top:8px;white-space:pre-wrap">${esc(r.comment||"")}</div>
-    ${p.state==="OPEN"&&r.comment?`<div class="vact"><button class="btn primary" data-conflict="${p.number}">Send this to the author</button></div>`:""}</div></div>`;
+    ${p.state==="OPEN"&&r.comment?`<div class="vact"><button class="btn primary" data-conflict="${p.number}" title="Posts the comment above on the PR. It does not approve or request changes.">Post comment to the author</button></div>`:""}</div></div>`;
   return "";   // the other outcomes are shown under "Review details"
 }
 function sinceInner(p,r2){
@@ -168,7 +182,7 @@ function prRow(p){
     <span class="pi ${p.state==="OPEN"?"pr-open":p.state==="MERGED"?"pr-merged":"pr-closed"}">${ic("pr",18)}</span>
     <div style="min-width:0"><h4>${esc(p.title)}</h4>
       <div class="pm"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}</div>
-      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${VT[v]}</span>`:b?"":'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?'<span class="spin"></span><span class="mut">Analyzing</span>':""}</div></div>
+      <div class="pb2">${p.gate?gateBdg(p.gate):""}${decBdg(p.decision)}${r2?.meta?.rebase?.status==="conflict"?bdg("Conflicts with "+r2.meta.rebase.base,"bad"):""}${pr?.meaningful_change?.verdict==="no"?bdg("No meaningful change","warn"):""}${mergeBdg(p)}${v?`<span class="vchip ${v}">${vt(v,"pr")}</span>`:b?"":'<span class="mut">Not reviewed</span>'}${moved(p,r2)?bdg("New commits since this review","warn"):""}${nwf?bdg(`${nwf} workflow runs waiting`,"warn"):""}${b?`<span class="spin"></span><span class="mut">${S.jobs[kk]?.status==="queued"?"Queued":"Reviewing"}</span>`:""}</div></div>
     <button class="btn sm ${pr?"":"primary"}" data-openpr="${p.number}">${pr?"Open review":"Review"}</button></div>
     ${b||jerr?`<div id="live-pr${p.number}" style="padding:0 16px 12px"></div>`:""}</div>`;
 }
@@ -178,7 +192,7 @@ function decisionHTML(p,pr,open,done,bi){
   if(!open)return"";
   const rec=pr?.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
   const held=S.wf[p.number]?.runs?.length||0,behind=canUpdate(bi),prep=behind||held>0;
-  const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Analyze it again first.":fail?"Over the size gate, so approving is disabled":"";
+  const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Review it again first.":fail?"Over the size gate, so approving is disabled":"";
   const nowOff=off||prep?"disabled":"",nowWhy=why||(prep?"The branch needs updating or CI has not run yet, so enable auto-merge instead":"Approve and merge right now");
   const pri=a=>rec===a?"primary":"";
   const sheet=planSteps(p,"auto").map(x=>`<li>${esc(x[0])}</li>`).join("");
@@ -192,8 +206,8 @@ function decisionHTML(p,pr,open,done,bi){
         ${abtn(`pr:${p.number}:now`,"Approve and merge",`data-decide="now:${p.number}" ${nowOff}`,"",nowWhy)}
         ${nowOff?`<div class="mnote">${esc(nowWhy)}</div>`:""}
         ${abtn(`pr:${p.number}:approve`,"Approve only",`data-decide="approve:${p.number}" ${off}`,"",why||"Approve on GitHub and leave the merge to someone else")}</div></details>
-      ${pr?.verdict==="close"?abtn(`pr:${p.number}:close`,"Close PR on GitHub",`data-closepr="${p.number}"`,"primary"):""}
-      ${held>0&&CFG.approve_ci?abtn(`pr:${p.number}:wf`,"Approve workflow runs only",`data-wf="${p.number}"`,"","Only let CI run, without approving the PR"):""}
+      ${pr?.verdict==="close"?abtn(`pr:${p.number}:close`,"Close PR",`data-closepr="${p.number}"`,"primary","Close it on GitHub. You can edit the comment first."):""}
+      ${held>0&&CFG.approve_ci?abtn(`pr:${p.number}:wf`,"Approve and run workflows",`data-wf="${p.number}"`,"","Lets CI run on this PR without approving it"):""}
     </div>
     <details class="dsheet"><summary class="dsh">What approve and enable auto-merge does</summary><ol>${sheet}</ol>
       <p class="mut">${ciPolicy(S.ci[p.number],p.number)}</p></details></div>
@@ -201,53 +215,73 @@ function decisionHTML(p,pr,open,done,bi){
     ${done?`<p class="ddone">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</section>`;
 }
 const rulingMeta=(p,r2)=>`${decBdg(p.decision)}${branchBdg(p)}`;
+// The review buttons: one verb ("Review"), and a clear choice of session when the issue has one.
+const SAME_TIP="Reviews it inside the issue's Claude session. It already knows the root cause and the failing test, so it is faster.",NEW_TIP="Starts a fresh Claude session with no memory of the issue.";
+function reviewBtns(p,pr,hasSess,b,open){
+  if(!open)return"";const n=p.number;
+  if(b)return `<button class="btn" disabled title="Claude is already ${S.jobs[jk("pr",n)]?.status==="queued"?"queued to review":"reviewing"} this PR."><span class="spin"></span>${S.jobs[jk("pr",n)]?.status==="queued"?"Queued":"Reviewing"}</button>`;
+  if(pr)return `<button class="btn" data-pr="${n}"${hasSess?` data-same="1"`:""} title="${hasSess?SAME_TIP:NEW_TIP}">${ic("play",14)}Review again</button>`;
+  return hasSess?`<button class="btn primary" data-pr="${n}" data-same="1" title="${SAME_TIP}">${ic("play",14)}Review in the issue's session (faster)</button><button class="btn" data-pr="${n}" title="${NEW_TIP}">${ic("play",14)}Review in a new session</button>`
+    :`<button class="btn primary" data-pr="${n}" title="${NEW_TIP}">${ic("play",14)}Review PR #${n}</button><button class="btn" disabled title="${NEED_ISSUE}">${ic("play",14)}Review in the issue's session (faster)</button><span class="mut hint">${NEED_ISSUE}</span>`;
+}
+const NEED_ISSUE="Analyze the issue first to review a PR inside its session.";
 function prReviewHTML(it,p){
-  const st=stOf(p),b=busy("pr",p.number),r2=b?null:S.reports["pr"+p.number],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
+  ensurePr(p);
+  const st=stOf(p),b=busy("pr",p.number),ts=S.viewTs["pr"+p.number],r2=b?null:S.reports["pr"+p.number+(ts?"@"+ts:"")],pr=r2?.report,kk=jk("pr",p.number),jerr=S.jobs[kk]?.status==="error";  // a running review hides the previous report
   const ir=S.reports["issue"+it.number],hasSess=!!ir?.meta?.session_id,open=p.state==="OPEN",done=lastAction("pr",p.number);
-  const acts=open?(b?'<button class="btn" disabled><span class="spin"></span>Analyzing</button>':(hasSess?`<button class="btn${pr?"":" primary"}" data-pr="${p.number}" data-same="1" title="Resume the issue's Claude session. It already knows the root cause and the failing test.">${ic("play",14)}${pr?"Redo in issue session":"Review in issue session"}</button>`:"")+(pr&&hasSess?"":`<button class="btn${hasSess?"":" primary"}" data-pr="${p.number}" title="Start a fresh Claude session with no memory of the issue">${ic("play",14)}${pr?"Redo in new session":"Review in new session"}</button>`)):"";
-  const term=r2?.meta?.session_id?`<button class="btn" data-rc="${p.number}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button>`:"";
-  // After a review, redoing it is rare: the second way to redo it and the Terminal live in a menu.
-  const more=pr&&open&&!b&&(hasSess||r2?.meta?.session_id)?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu">${hasSess?`<button data-pr="${p.number}">${ic("play",14)}Redo in new session</button>`:""}${r2?.meta?.session_id?`<button data-rc="${p.number}">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:"";
-  const bi=S.branch[p.number],reviewed=!!pr?.minimal;
+  const acts=reviewBtns(p,pr,hasSess,b,open);
+  // After a review the rest lives in the same menu as on an issue: copy as markdown, a second way to review, Terminal.
+  const more=pr&&!b?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button data-cppr="${p.number}">${ic("copy",14)}Copy as markdown</button>${hasSess&&open?`<button data-pr="${p.number}" title="${NEW_TIP}">${ic("play",14)}Review again in a new session</button>`:""}${r2?.meta?.session_id?`<button data-rc="${p.number}" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:"";
+  const bi=S.branch[p.number],reviewed=!!pr?.minimal,sid=r2?.meta?.session_id,par=r2?.meta?.mode==="resume"?r2.meta.parent_issue:null,labs=prLabels(p.number);
   let h=`<button class="btn sm" data-prback="1" style="margin-bottom:12px">Back to related PRs</button>
   <div class="dhead"><div class="dtop"><h2>${esc(p.title)}</h2>
-    <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}<a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open on GitHub</a></div>
+    <div class="meta"><span>#${p.number}</span><span class="state ${st}">${stLabel(st)}</span><span>by ${esc(p.author)}</span>${p.relation==="fixes"?"":`<span>${relOf(p)}</span>`}<a href="${esc(p.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${p.number} on GitHub</a>${par?`<span>Reviewed in issue #${par}'s session</span>`:""}${sid&&sid===ir?.meta?.session_id?`<span id="sessChipPr" data-sid="${esc(sid)}">${sessChip(sid)}</span>`:""}</div>
+    ${labs.length?`<div class="labels">${labs.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}
     ${reviewed?"":`<div class="badges" style="margin:10px 0 0">${p.gate?gateBdg(p.gate):""}${rulingMeta(p,r2)}${open?ciBdg(S.ci[p.number]):""}</div>`}</div>
-    <div class="bar">${acts}${pr&&open?more:term}</div>${jerr?`<div class="err">${esc(S.jobs[kk].error)}</div>`:""}</div>
-  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${changedBanner(p,r2)}${rebaseBanner(p,r2)}${b?wfBanner(p):""}`;
-  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests. Or decide below without a review."}</div></div>${feedbackHTML(p)}${filesHTML(p)}${b?"":decisionHTML(p,null,open,done,bi)}`;
-  if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}${decisionHTML(p,null,open,done,bi)}`;
+    <div class="bar">${acts}${more}</div>
+    ${ts?`<div class="oldban">Viewing the review from ${esc(r2?.meta?.analyzed_at||"an earlier run")}. <button class="btn sm" data-latestpr="${p.number}">Back to latest</button></div>`:""}
+    ${jerr?`<div class="err retry"><span>${esc(S.jobs[kk].error)}</span><button class="btn sm" data-retry="pr:${p.number}">Retry</button></div>`:""}</div>
+  ${b||jerr?`<div id="live-pr${p.number}"></div>`:""}${ts?"":changedBanner(p,r2)}${rebaseBanner(p,r2)}${b?wfBanner(p):""}`;
+  if(!pr)return h+`<div class="panel" style="margin-top:12px"><div class="ph"><b>${b?"Claude is reviewing this PR":"Not reviewed yet"}</b>${b?"Follow along in the live panel above.":"Review it to check that the change is minimal, fixes the issue, passes the issue's test, and has enough tests. Or decide below without a review."}</div></div>${feedbackHTML(p)}${filesHTML(p)}${b||ts?"":decisionHTML(p,null,open,done,bi)}`;
+  if(!reviewed)return h+`<div class="panel" style="margin-top:12px"><div class="pb">${reviewHTML(pr,p.gate)}</div></div>${feedbackHTML(p)}${ts?"":decisionHTML(p,null,open,done,bi)}${r2?.meta?costHTML(r2.meta,"pr"):""}`;
   const risks=pr.risks||[],talk=!!S.chatOpen["pr"+p.number];
   h+=`<section class="ruling ${pr.verdict}" style="margin-top:12px">
-    <div class="rl-top"><div class="rl-v"><span class="rl-i">${ic(VI[pr.verdict],18)}</span><h3>${VT[pr.verdict]}</h3>${pr.confidence&&pr.confidence!=="high"?`<span>${esc(pr.confidence[0].toUpperCase()+pr.confidence.slice(1))} confidence.</span>`:""}</div>
+    <div class="rl-top"><div class="rl-v"><span class="rl-i">${ic(VI[pr.verdict],18)}</span><h3>${vt(pr.verdict,"pr")}</h3>${pr.confidence&&pr.confidence!=="high"?`<span>${esc(pr.confidence[0].toUpperCase()+pr.confidence.slice(1))} confidence.</span>`:""}</div>
       <p class="rl-why">${mdLite(pr.verdict_reason)}</p><p class="rl-sum">${mdLite(pr.summary)}</p>
-      ${nextChips("pr",p.number,pr)?`<div class="vact">${nextChips("pr",p.number,pr)}</div>`:""}</div>
+      ${nextChips("pr",p.number,pr)?`<div class="vact dnext"><span class="mut">Or ask Claude to:</span>${nextChips("pr",p.number,pr)}</div>`:""}</div>
     ${ledgerHTML(ledgerRows(pr,p.gate,S.ci[p.number],p.number))}
     <div class="rl-meta">${rulingMeta(p,r2)}</div></section>
-  ${labelsHTML("pr",p.number,pr,[])}
+  ${labelsHTML("pr",p.number,pr,labs)}
   ${feedbackHTML(p)}
   ${det("pi"+p.number,risks.length?`Impact and risks (${risks.length})`:"Impact",`<p>${mdLite(pr.impact||"")}</p>${risks.length?`<ul>${risks.map(x=>`<li>${mdLite(x)}</li>`).join("")}</ul>`:""}`,false)}
   ${p.gate&&p.gate.passes?filesHTML(p):""}
   ${det("rd"+p.number,"Review details",reviewMetaHTML(p,r2),false)}
-  ${r2?.meta?.session_id?`<div class="talk"><button class="btn sm" data-chat-toggle="pr:${p.number}" aria-expanded="${talk}">${ic("comment",14)}${talk?"Hide the chat with Claude":"Talk to Claude about this PR"}</button></div>${talk?chatHTML("pr",p.number,pr,r2.meta):""}`:""}
-  ${decisionHTML(p,pr,open,done,bi)}`;
+  ${r2?.meta?.session_id?`<div class="talk"><button class="btn sm" data-chat-toggle="pr:${p.number}" aria-expanded="${talk}">${ic("comment",14)}${talk?"Hide the chat with Claude":"Talk to Claude about this PR"}</button></div>${talk?chatHTML("pr",p.number,pr,r2.meta):""}`:`<p class="mut talk">${needSess("pr")}</p>`}
+  ${prHistHTML(p,ts)}${ts?"":decisionHTML(p,pr,open,done,bi)}${costHTML(r2.meta,"pr")}`;
   return h;
 }
-// What a review was based on: commits compared, branch state, the list of past reviews, and what it cost.
+// What a review was based on: commits compared and branch state.
 function reviewMetaHTML(p,r2){
   const r=r2?.meta?.rebase,t=r&&({up_to_date:`Reviewed on the latest ${r.base} (${r.base_sha}).`,rebased:`Reviewed after a local rebase onto the latest ${r.base} (${r.base_sha}), ${r.behind} commit${r.behind===1?"":"s"} newer than the PR was. Nothing was pushed.`,error:`The branch could not be rebased onto ${r.base}, so it was reviewed as submitted.`})[r.status];
-  return `${latestHTML(p,r2)}${comparedHTML(p,r2)}${t?`<div class="mut" style="margin-top:6px;font-size:12.5px">${t}</div>`:""}${reviewsHTML(p)}${r2?.meta?costHTML(r2.meta):""}`;
+  return `${latestHTML(p,r2)}${comparedHTML(p,r2)}${t?`<div class="mut" style="margin-top:6px;font-size:12.5px">${t}</div>`:""}`;
 }
 // Wide screens: the selected PR's review next to the issue, with a switcher when several PRs are linked.
 function splitPrHTML(it){
   const p=it.related.find(x=>x.number===S.prView)||it.related[0];
   if(S.prView!==p.number){S.prView=p.number;loadChat("pr",p.number);loadFeedback(p.number);loadBranch(p.number);loadCI(p.number);loadCIAuto()}
-  const sw=it.related.length>1?`<div class="prsw" role="tablist" aria-label="Related pull requests">${it.related.map(x=>`<button class="btn sm" role="tab" data-openpr="${x.number}" aria-selected="${x.number===p.number}">${ic("pr",14)}#${x.number}<span class="state ${stOf(x)}">${stLabel(stOf(x))}</span></button>`).join("")}</div>`:"";
+  const sw=it.related.length>1?`<div class="prsw" role="tablist" aria-label="Related PRs">${it.related.map(x=>`<button class="btn sm" role="tab" data-openpr="${x.number}" aria-selected="${x.number===p.number}">${ic("pr",14)}#${x.number}<span class="state ${stOf(x)}">${stLabel(stOf(x))}</span></button>`).join("")}</div>`:"";
   return sw+prReviewHTML(it,p).replace(/<button class="btn sm" data-prback="1"[^>]*>[^<]*<\/button>/,"");
 }
 function prsHTML(it){
-  if(!it.related.length)return `<div class="panel"><div class="ph"><b>No related pull requests</b>Nobody has opened a PR that mentions or fixes this issue yet.</div></div>`;
+  if(!it.related.length)return `<div class="panel"><div class="ph"><b>No related PRs</b>Nobody has opened a PR that mentions or fixes this issue yet.</div></div>`;
   if(S.prView){const p=it.related.find(x=>x.number===S.prView);if(p)return prReviewHTML(it,p);S.prView=null}
   const hasSess=!!S.reports["issue"+it.number]?.meta?.session_id;
-  return `${hasSess?"":`<div class="note">Analyze the issue first to review a PR inside its session.</div>`}<div class="panel">${it.related.map(prRow).join("")}</div>`;
+  return `${hasSess?"":`<div class="note">${NEED_ISSUE}</div>`}<div class="panel">${it.related.map(prRow).join("")}</div>`;
 }
+
+// Copy a PR review as markdown, from the same menu place as on an issue.
+document.addEventListener("click",e=>{const b=e.target.closest("[data-cppr]");if(!b)return;
+  const n=+b.dataset.cppr,ts=S.viewTs["pr"+n],R=S.reports["pr"+n+(ts?"@"+ts:"")]?.report,p=S.items[S.sel]?.related.find(x=>x.number===n);
+  if(R&&p)navigator.clipboard.writeText(mdPr(p,R,p.gate)).then(()=>toast("Copied"))});
+// The open-session chip in the PR header changes as the session opens, works and closes.
+setInterval(()=>{const c=$("#sessChipPr");if(c&&S.sess)c.innerHTML=sessChip(c.dataset.sid)},4000);

@@ -1,6 +1,7 @@
-/* The issue page: the live session feed, the case file, the analysis view. */
+/* The issue page: the live session feed, the analysis view. */
 /* ----- live session feed ----- */
 const KI={step:"dot",note:"comment",run:"term",read:"file",search:"search",write:"edit",result:"check",error:"alert",tool:"dot"};
+const WAIT1="Waiting for the first step";   // one text for a session that has not reported a step yet
 const fm=s=>`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
 const evRow=e=>`<li class="fe ${e.kind}"><span class="fi">${ic(KI[e.kind]||"dot",14)}</span><span class="ft">${esc(e.text)}</span><span class="tm">${fm(e.t)}</span></li>`;
 // The feed as phases: each "step" is a heading, and what Claude did in it (reads, searches, commands, notes) sits indented below.
@@ -11,7 +12,7 @@ function feedHTML(events,key,live,run){
   if(!groups.length)return"";
   return groups.map((x,i)=>{
     const last=i===groups.length-1,spin=live&&run&&last,id=key+":"+(x.head?x.head.i:"0"),h=x.head;
-    const icon=spin?'<span class="spin"></span>':ic(h?"check":"dot",14),text=h?esc(h.text):"Starting",tm=h?`<span class="tm">${fm(h.t)}</span>`:"<span></span>";
+    const icon=spin?'<span class="spin"></span>':ic(h?"check":"dot",14),text=h?esc(h.text):WAIT1,tm=h?`<span class="tm">${fm(h.t)}</span>`:"<span></span>";
     if(!x.items.length)return `<li class="fg"><div class="fe step ${spin?"now":""}"><span class="fi">${icon}</span><span class="ft">${text}</span><span class="gc"></span>${tm}</div></li>`;
     const open=S.fopen[id]??(live&&last);
     return `<li class="fg"><details ${open?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary class="fe step ${spin?"now":""}"><span class="fi">${icon}</span><span class="ft">${text}</span><span class="gc">${x.items.length} action${x.items.length===1?"":"s"}</span>${tm}</summary><ol class="fkids">${x.items.map(evRow).join("")}</ol></details></li>`}).join("");
@@ -31,17 +32,18 @@ function watch(it){[["issue",it.number],...it.related.map(p=>["pr",p.number])].f
 function drawLive(kk){
   const el=liveEl(kk);if(!el)return;
   const L=S.live[kk]||{events:[]},j=S.jobs[kk]||{},run=["queued","running"].includes(j.status);
+  const chat=/__chat$/.test(kk),upd=S.upd&&S.upd[kk]&&!L.events.length;if(!run&&S.upd)delete S.upd[kk];
   const t0=L.started||j.started,sec=t0?Math.max(0,Date.now()/1000-t0):0;
   const acts=L.events.filter(e=>["run","read","search","write"].includes(e.kind)).length;
   const old=el.querySelector(".feed"),stick=!old||old.scrollHeight-old.scrollTop-old.clientHeight<40;
-  el.innerHTML=`<div class="live ${run?"":"failed"}"><div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(L.phase||j.phase||"Working"):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>
-   <ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">Waiting for the first step</span><span></span></li>'}</ol></div>`;
+  el.innerHTML=`<div class="live ${run?"":"failed"}"><div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(upd?"Updating the report\u2026":L.phase||j.phase||(chat?"Replying\u2026":"Working\u2026")):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>
+   <ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">'+(upd?"Updating the report\u2026":WAIT1)+'</span><span></span></li>'}</ol></div>`;
   const f=el.querySelector(".feed");if(f&&stick)f.scrollTop=f.scrollHeight;
 }
 
 function renderDetail(){
   const box=$("#detail"),it=S.items[S.sel];
-  if(!it){box.innerHTML=`<div class="ph"><b>Select an issue</b>Its case file and related pull requests open here.</div>`;return}
+  if(!it){box.innerHTML=`<div class="ph"><b>Select an issue</b>Its analysis and related PRs open here.</div>`;return}
   const ts=S.viewTs[it.number],kk=jk("issue",it.number),r=S.reports["issue"+it.number+(ts?"@"+ts:"")]||{},R=r.report,b=busy("issue",it.number),j=S.jobs[kk];
   const showLive=b||j?.status==="error";
   const split=innerWidth>=1100&&it.related.length>0;   // wide screen with PRs: issue left, PR right
@@ -50,29 +52,30 @@ function renderDetail(){
     <h2>${esc(it.title)}</h2>
     <div class="meta">${it.state==="CLOSED"?'<span class="bdg mute">Closed</span>':""}<span>Opened by ${esc(it.author)}</span><a href="${esc(it.url)}" target="_blank" rel="noopener">${ic("ext",14)}Open #${it.number} on GitHub</a><span id="sessChip">${sessChip(r.meta?.session_id)}</span></div>
     ${it.labels.length?`<div class="labels">${it.labels.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
-    <div class="bar"><button class="btn${R?"":" primary"}" id="go" ${b?"disabled":""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${planOf()[it.number]?"":`${abtn(`issue:${it.number}:aside`,"Set aside",'id="plan"',"","Hide it from your list and keep it in Planned for later. Nothing changes on GitHub.")}`}${R?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button id="cp">${ic("copy",14)}Copy as markdown</button>${r.meta?.session_id?`<button id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:""}</div>
-    ${planOf()[it.number]?`<div class="oldban soft"><span><b>${esc(PLAN_TAG[planOf()[it.number].tag])}.</b> Set aside on ${esc(planOf()[it.number].ts)}${planOf()[it.number].note?`: ${esc(planOf()[it.number].note)}`:"."}</span><button class="btn sm" id="plan">Move back to issues</button></div>`:""}
+    <div class="bar"><button class="btn${R?"":" primary"}" id="go" ${b?`disabled title="Claude is already ${j.status==="queued"?"queued to analyze":"analyzing"} this issue."`:""}>${b?'<span class="spin"></span>'+(j.status==="queued"?"Queued":"Analyzing"):ic("play",14)+(R?"Analyze again":"Analyze with Claude")}</button>${planOf()[it.number]?"":`${abtn(`issue:${it.number}:aside`,"Set aside",'id="plan"',"","Moves it to Planned for later. Nothing changes on GitHub.")}`}${S.auto&&S.auto.what==="issue"&&S.auto.n===it.number&&!R&&!b?`<span class="autorun" id="autoRun">${autoLabel()}</span>`:""}${R?`<details class="more" id="more"><summary class="btn" aria-label="More actions" title="More actions">\u22ef</summary><div class="menu"><button id="cp">${ic("copy",14)}Copy as markdown</button>${r.meta?.session_id?`<button id="resume" title="Open this Claude session in a new Terminal window">${ic("term",14)}Open in Terminal</button>`:""}</div></details>`:""}</div>
+    ${planOf()[it.number]?`<div class="oldban soft"><span><b>${esc(PLAN_TAG[planOf()[it.number].tag])}.</b> Set aside on ${esc(planOf()[it.number].ts)}${planOf()[it.number].note?`: ${esc(planOf()[it.number].note)}`:"."}</span><button class="btn sm" id="plan" title="Puts it back in your issue list">Move back to issues</button></div>`:""}
     ${ts?`<div class="oldban">Viewing the analysis from ${esc(r.meta?.analyzed_at||"an earlier run")}. <button class="btn sm" id="latest">Back to latest</button></div>`:""}
-    ${j?.status==="error"?`<div class="err">${esc(j.error)}</div>`:""}
+    ${j?.status==="error"?`<div class="err retry"><span>${esc(j.error)}</span><button class="btn sm" data-retry="issue:${it.number}">Retry</button></div>`:""}
     </div>
     ${showLive?'<div id="live"></div>':""}
     <div class="tabs" role="tablist"><button class="tab" role="tab" data-t="analysis" aria-selected="${S.tab==="analysis"}">Analysis</button>
-    <button class="tab" role="tab" data-t="chat" aria-selected="${S.tab==="chat"}">Chat${chatBusy("issue",it.number)?'<span class="spin" style="margin-left:6px"></span>':(()=>{const c=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;return c?`<span class="ct">${c}</span>`:""})()}</button>
+    <button class="tab" role="tab" data-t="chat" aria-selected="${S.tab==="chat"}">Chat${chatBusy("issue",it.number)?`<span class="spin tabspin"></span><span class="tabnote">${chatWord("issue",it.number)}</span>`:(()=>{const c=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;return c?`<span class="ct">${c}</span>`:""})()}</button>
     ${split?"":`<button class="tab" role="tab" data-t="prs" aria-selected="${S.tab==="prs"}">Related PRs<span class="ct">${it.related.length}</span></button>`}</div>`;
-  h+=S.tab==="analysis"?staleHTML(it,r)+analysisHTML(it,R,r,b):S.tab==="chat"?(R&&r.meta?.session_id?chatHTML("issue",it.number,R,r.meta,true):`<div class="panel"><div class="ph"><b>Chat is not available yet</b>Analyze the issue first. The chat continues that same Claude session.</div></div>`):prsHTML(it);
+  h+=S.tab==="analysis"?staleBanners(it,r)+analysisHTML(it,R,r,b):S.tab==="chat"?(R&&r.meta?.session_id?chatHTML("issue",it.number,R,r.meta,true):`<div class="panel"><div class="ph"><b>Chat is not available yet</b>${needSess("issue")}</div></div>`):prsHTML(it);
   box.innerHTML=h+"</div>"+(split?`<div class="dcol dpr">${splitPrHTML(it)}</div>`:"")+"</div>";
-  $("#go")?.addEventListener("click",()=>analyze("issue",it.number));
+  $("#go")?.addEventListener("click",()=>{cancelAuto();analyze("issue",it.number)});
   $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
   $("#closeIssue")?.addEventListener("click",()=>closeIssue(it,R));
   $("#decChat")?.addEventListener("click",()=>{S.tab="chat";renderDetail();$("#ci-issue"+it.number)?.focus()});
-  $("#decReview")?.addEventListener("click",()=>{const t=+$("#decReview").dataset.pr;S.tab="prs";S.prView=t;loadFeedback(t);loadBranch(t);loadCI(t);loadCIAuto();
-    if(S.reports["pr"+t]?.report){loadChat("pr",t);renderDetail();$("#detail").scrollTo(0,0)}
-    else analyze("pr",t,r.meta?.session_id?it.number:null)});   // reviewed inside this issue's own Claude session
+  $("#decReview")?.addEventListener("click",()=>{cancelAuto();startReview(it,+$("#decReview").dataset.pr)});
   $("#reanalyze")?.addEventListener("click",()=>analyze("issue",it.number));
   $$("[data-wf]").forEach(t=>t.onclick=()=>approveWorkflows(+t.dataset.wf));
   $$("[data-rv]").forEach(t=>t.onclick=()=>postReview(+t.dataset.p,t.dataset.rv));
   $("#resume")?.addEventListener("click",()=>resumeChat("issue",it.number,ts));
+  $$("[data-retry]").forEach(t=>t.onclick=()=>{const [k,n]=t.dataset.retry.split(":");if(k==="issue")cancelAuto();analyze(k,+n,(S.lastReq||{})[jk(k,+n)]||null)});
+  $$("[data-viewpr]").forEach(t=>t.onclick=()=>{const [n,ts]=t.dataset.viewpr.split("@");viewPastPr(+n,ts)});
+  $$("[data-latestpr]").forEach(t=>t.onclick=()=>{delete S.viewTs["pr"+t.dataset.latestpr];renderDetail()});
   $("#latest")?.addEventListener("click",()=>{delete S.viewTs[it.number];renderDetail()});
   $$("[data-view]").forEach(t=>t.onclick=()=>viewPast(it.number,t.dataset.view));
   $$("[data-rc]").forEach(t=>t.onclick=()=>resumeChat("pr",+t.dataset.rc));
@@ -86,12 +89,25 @@ function renderDetail(){
   it.related.forEach(p=>{const k2=jk("pr",p.number);if(S.live[k2]&&(busy("pr",p.number)||S.jobs[k2]?.status==="error"))drawLive(k2)});
 }
 // One quiet line. Tokens and the session id are in the Usage list.
-function costHTML(m){
-  const bits=[(m.analyzed_at||"").slice(0,16),m.duration_s?fm(m.duration_s):"",m.cost_usd!=null?money(m.cost_usd):"",m.mode==="resume"?"continued the issue's session":""].filter(Boolean);
-  return `<div class="foot">Analyzed ${esc(bits.join(" \u00b7 "))}</div>`}
+// The same line under an analysis and a review: date, how long, what it cost, and which session.
+function costHTML(m,kind){
+  const pr=kind==="pr",sess=pr?(m.mode==="resume"?`in issue #${m.parent_issue||"?"}'s session`:"in a new session"):m.mode==="resume"?"continued the issue's session":"new session";
+  const bits=[(m.analyzed_at||"").slice(0,16),m.duration_s?fm(m.duration_s):"",m.cost_usd!=null?money(m.cost_usd):"",sess].filter(Boolean);
+  return `<div class="foot">${pr?"Reviewed":"Analyzed"} ${esc(bits.join(" \u00b7 "))}</div>`}
+// What a past run was, in words: used by both history lists.
+const histMode=(x,kind)=>x.mode==="refresh"?"Report updated from the chat":kind==="pr"?(x.mode==="resume"?"Reviewed in the issue's session":"Reviewed in a new session"):(x.mode==="resume"?"Continued session":"New session");
+// Stale banners can be hidden for good (until something changes again), the same way the PR ones can.
+function staleBanners(it,r){
+  const html=staleHTML(it,r);if(!html)return"";
+  const t=document.createElement("template");t.innerHTML=html;
+  [...t.content.querySelectorAll(".oldban")].forEach(b=>{
+    const k=`${repo()}#${it.number}:stale:${[...b.textContent].reduce((h,c)=>(h*31+c.charCodeAt(0))|0,7)}`;
+    if(bannerOff(k)){b.remove();return}
+    b.insertAdjacentHTML("afterbegin",`<button class="xbtn" data-dismiss="${esc(k)}" aria-label="Hide this notice" title="Hide this notice. It comes back if something changes again.">${ic("x",14)}</button>`)});
+  return t.innerHTML}
 function histHTML(it,r){
   const hs=S.hist["issue"+it.number]||[];if(hs.length<2)return "";const cur=S.viewTs[it.number];
-  return det("hist",`Past analyses (${hs.length})`,hs.map((x,i)=>`<div class="hrow"><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${x.mode==="resume"?"Continued session":"New session"}, ${money(x.cost)}</span><span class="sp"></span>${(cur?cur===x.ts:i===0)?'<span class="mut">Showing</span>':`<button class="btn sm" data-view="${x.ts}">View</button>`}</div>`).join(""),false)}
+  return det("hist",`Past analyses (${hs.length})`,hs.map((x,i)=>`<div class="hrow"><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${histMode(x,"issue")}, ${money(x.cost)}</span><span class="sp"></span>${(cur?cur===x.ts:i===0)?'<span class="mut">Showing</span>':`<button class="btn sm" data-view="${x.ts}">View</button>`}</div>`).join(""),false)}
 const det=(k,title,body,def)=>`<details class="panel" data-k="${k}" ${(S.open[k]??def)?"open":""}><summary>${title}</summary><div class="pb">${body}</div></details>`;
 function analysisHTML(it,R,r,b){
   if(!R)return `<div class="panel"><div class="ph"><b>${b?"Claude is working on this issue":"Not analyzed yet"}</b>${b?"Follow along in the live panel above.":"Run an analysis to reproduce the bug, find the root cause, and check whether the related PRs really fix it."}</div></div>`;
@@ -114,10 +130,10 @@ function analysisHTML(it,R,r,b){
   <div class="card"><p class="tldr">${mdLite(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${mdLite(f[1])}</dd>`).join("")}</dl></div>
   ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,!rp.length&&!it.related.some(p=>p.state==="OPEN"))}
   ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,!!ft.code)}
-  ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${VT[v]}</span>`:""})()}</p>`).join(""),true):""}
+  ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${vt(v,"pr")}</span>`:""})()}</p>`).join(""),true):""}
   ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
   ${R.reply_draft&&R.verdict!=="close"?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
-  ${histHTML(it,r)}${issueDecisionHTML(it,R,r)}${costHTML(m)}`;
+  ${histHTML(it,r)}${issueDecisionHTML(it,R,r)}${costHTML(m,"issue")}`;
 }
 
 // "Your decision" for an issue: review its PR, talk it through with Claude, or close it with a comment that says why.
@@ -128,19 +144,28 @@ function closeText(it,R){
   const why=closeReason(R)==="duplicate"&&(R.duplicate_of||[]).length?`a duplicate of ${R.duplicate_of.map(n=>"#"+n).join(", ")}`:CLOSE_WHY[closeReason(R)];
   return `Thanks for the report, @${it.author}. I'm closing this as ${why}.${R.verdict==="close"&&R.verdict_reason?" "+R.verdict_reason:""}`;
 }
+/* The open PR this issue's analysis points to, if any. */
+const reviewTarget=(it,R)=>((R.next_steps||[]).find(x=>x.kind==="review_pr"&&x.target)||{}).target||(it.related.find(p=>p.state==="OPEN")||{}).number;
+/* Open the review of PR t, or start it inside this issue's own Claude session when there is none yet. */
+function startReview(it,t){
+  const r=S.reports["issue"+it.number]||{};
+  S.tab="prs";S.prView=t;loadFeedback(t);loadBranch(t);loadCI(t);loadCIAuto();
+  if(S.reports["pr"+t]?.report){loadChat("pr",t);renderDetail();$("#detail").scrollTo(0,0)}
+  else analyze("pr",t,r.meta?.session_id?it.number:null);
+}
 function issueDecisionHTML(it,R,r){
   if(it.state==="CLOSED"||planOf()[it.number])return"";
-  const tgt=((R.next_steps||[]).find(x=>x.kind==="review_pr"&&x.target)||{}).target||(it.related.find(p=>p.state==="OPEN")||{}).number;
+  const tgt=reviewTarget(it,R);
   const reviewed=!!(tgt&&S.reports["pr"+tgt]?.report),working=tgt&&busy("pr",tgt);
   const rec=R.verdict,fixing=["merge","needs_changes"].includes(rec),closing=rec==="close";
   const chatN=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;
-  const prBtn=tgt?`<button class="btn${fixing&&!closing?" primary":""}" id="decReview" data-pr="${tgt}" ${working?"disabled":""}>${working?'<span class="spin"></span>Reviewing':ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>`:"";
+  const prBtn=tgt?`<button class="btn${fixing&&!closing?" primary":""}" id="decReview" data-pr="${tgt}" ${working?`disabled title="Claude is already reviewing PR #${tgt}."`:""}>${working?'<span class="spin"></span>'+(S.jobs[jk("pr",tgt)]?.status==="queued"?"Queued":"Reviewing"):ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>${S.auto&&S.auto.what==="pr"&&S.auto.t===tgt&&!reviewed&&!working?`<span class="autorun" id="autoRun">${autoLabel()}</span>`:""}`:"";
   const why=closing?`Claude suggests closing this as ${CLOSE_WHY[closeReason(R)]}. The comment below explains why and is posted when you confirm.`
     :`Closing posts a comment. This one only names the reason, so add a sentence on why before you confirm.`;
   const ask=nextChips("issue",it.number,R,["review_pr","close"]);
   return `<section class="decide" id="decide"><h3>Your decision</h3>
     <div class="dacts">${prBtn}<button class="btn" id="decChat">${ic("comment",14)}Chat with Claude about this${chatN?` (${chatN})`:""}</button>
-      ${abtn(`issue:${it.number}:close`,"Close issue with a comment",'id="closeIssue"',closing?"primary":"","Close it on GitHub. You choose the reason and edit the comment first.")}</div>
+      ${abtn(`issue:${it.number}:close`,"Close issue",'id="closeIssue"',closing?"primary":"","Close it on GitHub. You choose the reason and edit the comment first.")}</div>
     ${ask?`<div class="dnext"><span class="mut">Or ask Claude to:</span>${ask}</div>`:""}
     <details class="dcom"><summary>Closing comment that will be posted</summary><p class="mut" style="margin-top:6px">${esc(why)}</p><p>${esc(closeText(it,R))}</p></details>
   </section>`;
@@ -157,5 +182,5 @@ function legacyHTML(it,R,r){
   <div class="panel"><h3>Impact</h3><div class="pb"><p>${esc(R.impact)}</p></div></div>
   <div class="panel"><h3>Risks</h3><div class="pb">${R.risks.length?`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"<p>None found.</p>"}</div></div>
   <div class="panel"><h3>Best reviewer</h3><div class="pb"><p>${esc(R.route_to)}</p></div></div>
-  <div class="foot">Analyzed ${esc(m.analyzed_at)} in ${m.duration_s}s${m.cost_usd!=null?`, cost $${(+m.cost_usd).toFixed(2)}`:""}</div>`;
+  ${costHTML(m,"issue")}`;
 }
