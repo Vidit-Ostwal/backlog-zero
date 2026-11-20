@@ -64,3 +64,24 @@ def enforce_meaningful(report, nature, job, closing_comment):
     if report.get("verdict") == "close" and report.get("review_action") == "approve":
         report["review_action"] = "comment"
 
+
+
+def derive_priority(report):
+    """Work out an issue's priority from the report instead of asking Claude for it, so the same answers always give the
+    same priority: p1 = fix now, p2 = soon, p3 = normal, p4 = low. Severity sets the level; a common problem with a
+    small fix moves up, and anything not relevant, invalid or being closed is p4."""
+    if not report:
+        return
+    rel = (report.get("relevance") or {}).get("verdict", "relevant")
+    sev, freq, size = report.get("severity"), report.get("frequency"), report.get("fix_size")
+    if rel not in ("relevant", "unclear") or report.get("type") == "invalid" or report.get("verdict") == "close":
+        p = "p4"
+    elif sev == "critical":
+        p = "p1"
+    elif sev == "major":
+        p = "p1" if freq == "common" and size == "small" else "p2"
+    elif sev == "minor":
+        p = "p2" if freq == "common" else "p3"
+    else:                                   # cosmetic, none, or missing
+        p = "p4"
+    report["priority"] = p

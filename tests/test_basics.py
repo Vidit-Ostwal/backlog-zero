@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -69,6 +70,32 @@ class SchemaTests(unittest.TestCase):
         from triage.schemas import ISSUE_SCHEMA, PR_SCHEMA
         for schema in (ISSUE_SCHEMA, PR_SCHEMA):
             self.assertTrue({"next_steps", "suggested_labels", "verdict"} <= set(schema["required"]))
+
+
+class PriorityTests(unittest.TestCase):
+    def prio(self, **kw):
+        from triage.policy import derive_priority
+        r = {"relevance": {"verdict": "relevant"}, "type": "bug", "verdict": "needs_human", **kw}
+        derive_priority(r)
+        return r["priority"]
+
+    def test_severity_sets_the_level(self):
+        self.assertEqual(self.prio(severity="critical", frequency="rare"), "p1")
+        self.assertEqual(self.prio(severity="major", frequency="niche", fix_size="small"), "p2")
+        self.assertEqual(self.prio(severity="minor", frequency="niche"), "p3")
+        self.assertEqual(self.prio(severity="cosmetic", frequency="common"), "p4")
+
+    def test_a_common_problem_with_a_small_fix_moves_up(self):
+        self.assertEqual(self.prio(severity="major", frequency="common", fix_size="small"), "p1")
+        self.assertEqual(self.prio(severity="minor", frequency="common"), "p2")
+
+    def test_irrelevant_or_closing_is_always_p4(self):
+        self.assertEqual(self.prio(severity="critical", relevance={"verdict": "spam"}), "p4")
+        self.assertEqual(self.prio(severity="critical", verdict="close"), "p4")
+
+    def test_priority_is_not_asked_of_claude(self):
+        from triage.schemas import ISSUE_SCHEMA
+        self.assertNotIn("priority", ISSUE_SCHEMA["properties"])
 
 
 class PolicyTests(unittest.TestCase):
@@ -343,3 +370,56 @@ class LiveSessionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunFolderTests(unittest.TestCase):
+    """Each run gets its own checkout folders, so closing an old session cannot delete a newer run's checkout."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from triage import gitrepo
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+        self._old_work = gitrepo.WORK
+        gitrepo.WORK = self.work
+        self.clone = self.work / "o__r"
+        sh = lambda *a: subprocess.run(a, cwd=self.clone, check=True, capture_output=True)
+        self.clone.mkdir()
+        sh("git", "init", "-q", "-b", "main")
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+
+    def tearDown(self):
+        from triage import gitrepo
+        gitrepo.WORK = self._old_work
+        self.tmp.cleanup()
+
+    def test_two_runs_on_one_item_get_different_folders(self):
+        from triage.gitrepo import run_dirs
+        a, b = run_dirs("o__r__issue1"), run_dirs("o__r__issue1")
+        self.assertNotEqual(a[0], b[0])
+        self.assertNotEqual(a[0], a[1])
+
+    def test_closing_the_old_session_keeps_the_new_runs_checkout(self):
+        from triage.gitrepo import add_worktree, drop_worktree, run_dirs
+        (self.work / "wt").mkdir()
+        old, _ = run_dirs("o__r__issue1")
+        new, _ = run_dirs("o__r__issue1")
+        add_worktree(self.clone, "o/r", old, "main")
+        add_worktree(self.clone, "o/r", new, "main")
+        drop_worktree(self.clone, "o/r", old)          # what the old session's cleanup does when it closes
+        self.assertFalse(old.exists())
+        self.assertTrue(new.exists())
+
+    def test_old_reports_fall_back_to_the_fixed_names(self):
+        from triage.gitrepo import saved_dirs
+        head, base = saved_dirs("o/r", "issue", 999999)
+        self.assertEqual(head.name, "o__r__issue999999-head")
+        self.assertEqual(base.name, "o__r__issue999999-base")
+
+    def test_the_sweep_recognizes_both_folder_names(self):
+        from triage.gitrepo import NAME_RE
+        for name in ("o__r__issue12-head", "o__r__pr7-3fa2b9c1-base"):
+            m = NAME_RE.match(name)
+            self.assertTrue(m, name)
+        self.assertEqual(NAME_RE.match("o__r__pr7-3fa2b9c1-base")["n"], "7")

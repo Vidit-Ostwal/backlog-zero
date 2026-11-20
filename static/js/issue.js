@@ -101,6 +101,7 @@ function renderDetail(){
   $("#latest")?.addEventListener("click",()=>{delete S.viewTs[it.number];renderDetail()});
   $$("[data-view]").forEach(t=>t.onclick=()=>viewPast(it.number,t.dataset.view));
   $$("[data-rc]").forEach(t=>t.onclick=()=>resumeChat("pr",+t.dataset.rc));
+  $("#qall")?.addEventListener("click",()=>{const ds=$$("details.q"),all=ds.every(d=>d.open);ds.forEach(d=>{d.open=!all;S.open[d.dataset.k]=!all});$("#qall").textContent=all?"Show all":"Hide details"});
   $("#cpt")?.addEventListener("click",()=>navigator.clipboard.writeText(R.failing_test.code).then(()=>toast("Test copied")));
   $("#cpr")?.addEventListener("click",()=>navigator.clipboard.writeText(R.reply_draft).then(()=>toast("Reply copied")));
   $$("[data-t]").forEach(t=>t.onclick=()=>{S.tab=t.dataset.t;if(S.tab==="prs")S.prView=null;renderDetail()});
@@ -131,34 +132,68 @@ function histHTML(it,r){
   const hs=S.hist["issue"+it.number]||[];if(hs.length<2)return "";const cur=S.viewTs[it.number];
   return det("hist",`Past analyses (${hs.length})`,hs.map((x,i)=>`<div class="hrow"><span>${esc(x.analyzed_at||x.ts)}</span>${x.verdict?`<span class="vchip ${x.verdict}">${VT[x.verdict]}</span>`:""}<span class="mut">${histMode(x,"issue")}, ${money(x.cost)}</span><span class="sp"></span>${(cur?cur===x.ts:i===0)?'<span class="mut">Showing</span>':`<button class="btn sm" data-view="${x.ts}">View</button>`}</div>`).join(""),false)}
 const det=(k,title,body,def)=>`<details class="panel" data-k="${k}" ${(S.open[k]??def)?"open":""}><summary>${title}</summary><div class="pb">${body}</div></details>`;
+// The analysis as the questions a maintainer decides from: one row each with a mark, the question and the short answer.
+// Details (the failing test, file locations, risks) open on demand. Question 7, the recommendation, is "Your decision".
+// It is about the issue only: related PRs are listed as facts from GitHub, and are judged by their own review.
+const FREQ={common:["Common","ordinary use hits it"],niche:["Niche","a specific setup or feature"],rare:["Rare","needs unusual input"]};
+const FIX_SIZE={small:["Small fix","a few lines in one file"],medium:["Medium fix","several files in one area"],large:["Large fix","a design or API change"]};
+const QM={ok:"check",bad:"x",warn:"alert",mute:"dot"};
+const mdIn=t=>{const h=mdLite(t||"");return /^<p>(?:(?!<p>)[\s\S])*<\/p>$/.test(h)?h.slice(3,-4):h};   // one paragraph: inline
+// A row: a status mark, the question, and a one-line answer; the full answer opens below it.
+// Green (ok) rows are fine and start closed. Red (bad) and amber (warn) rows need the maintainer and start open.
+// A row you open or close stays that way for this issue.
+const QWHY={ok:"Looks fine",bad:"Needs your attention",warn:"Worth a look",mute:"Not applicable"};
+function qRow(n,k,mark,q,short,body){
+  const key=`${k}:${n}`,open=S.open[key]??(mark==="bad"||mark==="warn");
+  const head=`<span class="qm ${mark}" title="${QWHY[mark]}">${ic(QM[mark],12)}<span class="sr">${QWHY[mark]}</span></span><span class="qq">${q}</span><span class="qs">${short}</span>`;
+  return body?`<details class="q ${mark}" data-k="${key}" ${open?"open":""}><summary>${head}</summary><div class="qx">${body}</div></details>`:`<div class="q ${mark}">${head}</div>`;
+}
 function analysisHTML(it,R,r,b){
-  if(!R)return `<div class="panel"><div class="ph"><b>${b?"Claude is working on this issue":"Not analyzed yet"}</b>${b?"Follow along in the live panel above.":"Run an analysis to reproduce the bug, find the root cause, and check whether the related PRs really fix it."}</div></div>`;
+  if(!R)return `<div class="panel"><div class="ph"><b>${b?"Claude is working on this issue":"Not analyzed yet"}</b>${b?"Follow along in the live panel above.":"Run an analysis to check that it is relevant, reproduce it on main, and find the bug and the fix."}</div></div>`;
   if(!R.tldr)return legacyHTML(it,R,r);
-  const m=r.meta,rp=R.related_prs||[],ft=R.failing_test||{};
-  // Only what the verdict and the list row do not already say: priority, how far the reproduction got, and warnings.
-  const badges=[R.type!=="bug"&&TYPE[R.type]&&bdg(TYPE[R.type],"mute"),R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?bdg(REL[R.relevance.verdict],"bad"):"",
-    ({yes:bdg("Reproduced","ok"),no:bdg("Not reproduced","bad"),unable:bdg("Could not reproduce","warn")})[R.reproduced],
-    PRI[R.priority]&&bdg(PRI[R.priority][0]+" priority",PRI[R.priority][1]),
-    R.good_first_issue&&bdg("Good first issue","human"),
-    (()=>{const b=bestGate(it.related);return b&&!b.gate.passes?bdg(`Smallest open PR changes ${pm(b.gate)}, over the ${b.gate.limit}-line gate`,"bad"):""})(),
-    R.gate_downgraded?bdg("Held back by the size gate","warn"):"",
-    R.already_fixed==="yes"?bdg("Already fixed on main","warn"):R.already_fixed==="maybe"?bdg("May be fixed on main","warn"):"",
-    (R.duplicate_of||[]).length?bdg("Duplicate of "+R.duplicate_of.map(n=>"#"+n).join(", "),"warn"):""].filter(Boolean).join("");
-  const facts=[["Impact",R.impact],["Workaround",R.workaround&&!/^(none|n\/a|no workaround)/i.test(R.workaround.trim())?R.workaround:""],["Owner",R.owner],
-    ["Demand",it.comments+(it.reactions||0)>0?`${it.comments} comments, ${it.reactions||0} reactions`:""]].filter(f=>f[1]);
-  const relNote=R.relevance&&REL[R.relevance.verdict]&&R.relevance.verdict!=="unclear"?`<p style="margin-top:6px"><b>${REL[R.relevance.verdict]}.</b> ${esc(R.relevance.note)}</p>`:"";
-  return `<div class="vban ${R.verdict}"><span class="bi">${ic(VI[R.verdict],16)}</span><div style="flex:1;min-width:0"><b>${VT[R.verdict]}</b><p>${mdLite(R.verdict_reason)}</p>${R.confidence&&R.confidence!=="high"?`<p style="color:var(--ink2);margin-top:4px;font-size:13px">${esc(R.confidence[0].toUpperCase()+R.confidence.slice(1))} confidence.</p>`:""}${relNote}</div></div>
-  ${labelsHTML("issue",it.number,R,it.labels)}
-  <div class="card"><p class="tldr">${mdLite(R.tldr)}</p><div class="badges">${badges}</div><dl class="facts">${facts.map(f=>`<dt>${f[0]}</dt><dd>${mdLite(f[1])}</dd>`).join("")}</dl></div>
-  ${det("fix","Root cause and fix",`<p>${mdLite(R.root_cause)}</p>${R.fix_locations.length?`<ul class="locs">${R.fix_locations.map(x=>`<li><code>${esc(x)}</code></li>`).join("")}</ul>`:""}<p>${mdLite(R.approach)}</p>`,!rp.length&&!it.related.some(p=>p.state==="OPEN"))}
-  ${det("test","Reproduction and failing test",`<p>${mdLite(R.repro_details)}</p>${ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:`<p class="mut" style="margin-top:6px">No failing test yet. <button class="btn sm" data-sugg="issue:${it.number}" data-text="${esc(NOTEST_MSG)}">Ask Claude to try</button></p>`}`,!!ft.code)}
-  ${rp.length?det("prs",`Do the related PRs fix it? (${rp.length})`,rp.map(x=>`<p style="margin:0 0 8px"><b>#${x.number}</b> ${mdLite(x.assessment)}${(()=>{const v=S.reports["pr"+x.number]?.report?.verdict;return v?` <span class="vchip ${v}">PR review: ${vt(v,"pr")}</span>`:""})()}</p>`).join(""),true):""}
-  ${R.risks.length?det("risks",`Risks (${R.risks.length})`,`<ul>${R.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`,false):""}
-  ${R.reply_draft&&R.verdict!=="close"?det("reply","Draft reply to the reporter",`<p>${esc(R.reply_draft)}</p><div style="margin-top:10px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div>`,false):""}
-  ${histHTML(it,r)}${issueDecisionHTML(it,R,r)}${costHTML(m,"issue")}`;
+  const n=it.number,ft=R.failing_test||{},rel=R.relevance||{verdict:"relevant"},rows=[];
+  const chips=[PRI[R.priority]&&bdg(PRI[R.priority][0]+" priority",PRI[R.priority][1]),R.type&&R.type!=="bug"&&TYPE[R.type]?bdg(TYPE[R.type],"mute"):""].filter(Boolean).join("");
+  // 1. Relevant?
+  const relOk=rel.verdict==="relevant";
+  rows.push({k:"q1",m:relOk?"ok":rel.verdict==="unclear"?"warn":"bad",q:"Relevant?",s:relOk?"Yes":esc(REL[rel.verdict]||rel.verdict),b:`<p>${mdIn(rel.note)}</p>`});
+  if(relOk||rel.verdict==="unclear"){          // not about the project: nothing else was looked at
+    // 2. Already handled? Open PRs are a fact from GitHub, not judged here.
+    const dup=R.duplicate_of||[],open=it.related.filter(p=>p.state==="OPEN");
+    const [m2,s2,b2]=dup.length?["bad",`Duplicate of ${dup.map(x=>"#"+x).join(", ")}`,"Another issue already covers this."]
+      :R.already_fixed==="yes"?["bad","Already fixed on main","The default branch no longer shows the problem."]
+      :R.already_fixed==="maybe"?["warn","Maybe fixed on main","Something on the default branch may already fix it; check before working on it."]
+      :["ok","No","Not a duplicate, and not fixed on main."];
+    const prs=open.length?`<p class="qline"><span>${ic("pr",13)} Open PR${open.length>1?"s":""} linked: ${open.map(p=>{const v=S.reports["pr"+p.number]?.report?.verdict;return `#${p.number}${v?` <span class="vchip ${v}">Review: ${vt(v,"pr")}</span>`:` <span class="mut">(not reviewed)</span>`}`}).join(", ")}</span></p>`:"";
+    rows.push({k:"q2",m:m2,q:"Already handled?",s:s2+(open.length?` <span class="mut">· ${open.length} open PR${open.length>1?"s":""}</span>`:""),b:`<p>${b2}</p>${prs}`});
+    // 3. Reproduced on main?
+    const rp=({yes:["ok",ft.code?"Yes, with a failing test":"Yes"],no:["bad","No"],unable:["warn","Could not reproduce"],not_applicable:["mute","Not applicable"]})[R.reproduced]||["warn","Unknown"];
+    const ask=!ft.code&&R.reproduced!=="not_applicable"?`<p><button class="btn sm" data-sugg="issue:${n}" data-text="${esc(NOTEST_MSG)}">Ask Claude for a failing test</button></p>`:"";
+    const test=ft.code?`<div class="codebar"><span>${esc(ft.path||"Suggested test")}</span><button class="btn sm" id="cpt">${ic("copy",14)}Copy test</button></div><pre><code>${esc(ft.code)}</code></pre>`:"";
+    rows.push({k:"q3",m:rp[0],q:"Reproduced on main?",s:rp[1],b:`<p>${mdIn(R.repro_details)}</p>${ask}${test}`});
+    // 4. Who is affected? Critical needs attention, major is worth a look, the rest is fine.
+    const sev=SEV[R.severity],fq=FREQ[R.frequency],demand=it.comments+(it.reactions||0)>0?`${it.comments} comment${it.comments===1?"":"s"}, ${it.reactions||0} reaction${it.reactions===1?"":"s"} on GitHub`:"";
+    const wk=R.workaround&&!/^(none|n\/a|no workaround)/i.test(R.workaround.trim())?R.workaround:"";
+    rows.push({k:"q4",m:R.severity==="critical"?"bad":R.severity==="major"?"warn":"ok",q:"Who is affected?",
+      s:[sev?sev[0]:"",fq?fq[0]:""].filter(Boolean).join(" · ")||"Unknown",
+      b:`${fq?`<p class="qline mut">How often: ${fq[0].toLowerCase()}, ${fq[1]}.</p>`:""}<p>${mdIn(R.impact)}</p>${wk?`<p class="qline"><b>Workaround:</b>&nbsp;<span>${mdIn(wk)}</span></p>`:""}${demand?`<p class="qline mut">${demand}</p>`:""}`});
+    // 5. The bug: found (with the function it is in) or not.
+    const fn=(R.root_cause||"").match(/`([^`]+)`/),guard="safeguards" in R?`<p class="qline">${R.safeguards?`<b>Existing safeguard:</b>&nbsp;<span>${mdIn(R.safeguards)}</span>`:'<span class="mut">No existing check prevents it.</span>'}</p>`:"";
+    rows.push({k:"q5",m:R.root_cause?"ok":"warn",q:"The bug",s:R.root_cause?(fn?`Found in <code>${esc(fn[1])}</code>`:"Found"):"Cause not found",b:R.root_cause?`<p>${mdIn(R.root_cause)}</p>${guard}`:""});
+    // 6. The fix: small or medium is fine; large, unknown, or a compatibility break needs a look.
+    const fs=FIX_SIZE[R.fix_size],locs=R.fix_locations||[],risks=R.risks||[],stepsN=(R.fix_steps||[]).length;
+    const steps=stepsN?`<ol class="qsteps">${R.fix_steps.map(x=>`<li>${mdIn(x)}</li>`).join("")}</ol>`:`<p>${mdIn(R.approach)}</p>`;
+    const loc=x=>{const m=x.match(/^(\S+?)\s+[-–—:]\s+(.+)$/);return m?`<li><code>${esc(m[1])}</code><span>${mdIn(m[2])}</span></li>`:`<li><code>${esc(x)}</code></li>`};
+    const m6=R.fix_size==="large"||R.fix_size==="unknown"||!R.fix_size?"warn":"ok";
+    rows.push({k:"q6",m:m6,q:"The fix",s:[fs?fs[0]:"Size unknown",stepsN?`${stepsN} step${stepsN>1?"s":""}`:"",locs.length?`${locs.length} place${locs.length>1?"s":""}`:""].filter(Boolean).join(" · "),
+      b:`${steps}${locs.length?`<ul class="qlocs">${locs.map(loc).join("")}</ul>`:""}${R.backward_compat?`<p class="qlab">Compatibility</p><p>${mdIn(R.backward_compat)}</p>`:""}${risks.length?`<p class="qlab">Risks</p><ul>${risks.map(x=>`<li>${mdIn(x)}</li>`).join("")}</ul>`:""}`});
+  }
+  const need=rows.filter(x=>x.m==="bad"||x.m==="warn").length,fine=rows.filter(x=>x.m==="ok").length;
+  const sum=`<div class="qsum"><span>${need?`<b class="qneed">${need} need${need===1?"s":""} your attention</b>`:'<b class="qfine">Everything checks out</b>'}${fine&&need?` <span class="mut">· ${fine} look${fine===1?"s":""} fine</span>`:""}</span><button class="btn sm" id="qall">Show all</button></div>`;
+  return `<div class="qcard"><div class="qhead"><p class="tldr">${mdIn(R.tldr)}</p>${chips?`<div class="badges">${chips}</div>`:""}</div>${sum}${rows.map(x=>qRow(n,x.k,x.m,x.q,x.s,x.b)).join("")}</div>
+  ${issueDecisionHTML(it,R,r)}${histHTML(it,r)}${costHTML(r.meta,"issue")}`;
 }
 
-// "Your decision" for an issue: review its PR, talk it through with Claude, or close it with a comment that says why.
+// Closing an issue: the reason, and the comment posted with it.
 const CLOSE_WHY={not_planned:"not planned",completed:"already fixed",duplicate:"a duplicate"};
 const closeReason=R=>R.close_reason&&R.close_reason!=="none"?R.close_reason:"not_planned";
 function closeText(it,R){
@@ -175,20 +210,23 @@ function startReview(it,t){
   if(S.reports["pr"+t]?.report){loadChat("pr",t);renderDetail();$("#detail").scrollTo(0,0)}
   else analyze("pr",t,r.meta?.session_id?it.number:null);
 }
+// Question 7: what Claude suggests, then the three ways forward: review the linked PR, dig deeper with Claude, or close.
 function issueDecisionHTML(it,R,r){
-  if(it.state==="CLOSED"||planOf()[it.number])return"";
-  const tgt=reviewTarget(it,R);
+  const rec=`<div class="vban ${R.verdict} drec"><span class="bi">${ic(VI[R.verdict]||"flag",16)}</span><div><b>Claude suggests: ${esc(VT[R.verdict]||R.verdict)}</b><p>${mdIn(R.verdict_reason)}</p></div></div>`;
+  if(it.state==="CLOSED"||planOf()[it.number])return `<section class="decide" id="decide"><h3>Recommendation</h3>${rec}</section>`;
+  const tgt=reviewTarget(it,R),closing=R.verdict==="close";
   const reviewed=!!(tgt&&S.reports["pr"+tgt]?.report),working=tgt&&busy("pr",tgt);
-  const rec=R.verdict,fixing=["merge","needs_changes"].includes(rec),closing=rec==="close";
   const chatN=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;
-  const prBtn=tgt?`<button class="btn${fixing&&!closing?" primary":""}" id="decReview" data-pr="${tgt}" ${working?`disabled title="Claude is already reviewing PR #${tgt}."`:""}>${working?'<span class="spin"></span>'+(S.jobs[jk("pr",tgt)]?.status==="queued"?"Queued":"Reviewing"):ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>${S.auto&&S.auto.what==="pr"&&S.auto.t===tgt&&!reviewed&&!working?`<span class="autorun" id="autoRun">${autoLabel()}</span>`:""}`:"";
-  const why=closing?`Claude suggests closing this as ${CLOSE_WHY[closeReason(R)]}. The comment below explains why and is posted when you confirm.`
+  const prBtn=tgt?`<button class="btn${closing?"":" primary"}" id="decReview" data-pr="${tgt}" title="${reviewed?"See what the review of this PR found":"Claude checks whether this PR really fixes the issue"}" ${working?`disabled title="Claude is already reviewing PR #${tgt}."`:""}>${working?'<span class="spin"></span>'+(S.jobs[jk("pr",tgt)]?.status==="queued"?"Queued":"Reviewing"):ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>`:"";
+  const why=closing?`Claude suggests closing this as ${CLOSE_WHY[closeReason(R)]}. This comment is posted when you confirm.`
     :`Closing posts a comment. This one only names the reason, so add a sentence on why before you confirm.`;
-  const ask=nextChips("issue",it.number,R,["review_pr","close"]);
-  return `<section class="decide" id="decide"><h3>Your decision</h3>
-    <div class="dacts">${prBtn}<button class="btn" id="decChat">${ic("comment",14)}Chat with Claude about this${chatN?` (${chatN})`:""}</button>
+  const probe=nextChips("issue",it.number,R,["review_pr","close"]);
+  const reply=R.reply_draft&&!closing?`<details class="dcom"><summary>Draft reply to the reporter</summary><p>${esc(R.reply_draft)}</p><div style="margin-top:8px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div></details>`:"";
+  return `<section class="decide" id="decide"><h3>Your decision</h3>${rec}
+    <div class="dacts">${prBtn}<button class="btn" id="decChat" title="Ask follow-up questions in this issue's Claude session">${ic("comment",14)}Dig deeper with Claude${chatN?` (${chatN})`:""}</button>
       ${abtn(`issue:${it.number}:close`,"Close issue",'id="closeIssue"',closing?"primary":"","Close it on GitHub. You choose the reason and edit the comment first.")}</div>
-    ${ask?`<div class="dnext"><span class="mut">Or ask Claude to:</span>${ask}</div>`:""}
+    ${probe?`<div class="dnext"><span class="mut">Ask Claude to:</span>${probe}</div>`:""}
+    ${labelsHTML("issue",it.number,R,it.labels)}${reply}
     <details class="dcom"><summary>Closing comment that will be posted</summary><p class="mut" style="margin-top:6px">${esc(why)}</p><p>${esc(closeText(it,R))}</p></details>
   </section>`;
 }

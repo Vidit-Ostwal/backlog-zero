@@ -67,47 +67,53 @@ PR_SCHEMA = {
 }
 
 
+# The issue report answers seven questions, in this order, so the maintainer can decide from the top down:
+# 1 relevant? 2 already handled (fixed or duplicate; PRs are not judged here)? 3 reproduced on main? 4 who is hit, how badly, how often? 5 the bug in the code?
+# 6 the fix and its size? 7 the recommendation. Priority is not asked: policy.derive_priority works it out from 4 and 6.
 ISSUE_SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["tldr", "type", "area", "versions", "severity", "impact", "workaround", "reproduced",
-                 "repro_details", "failing_test", "already_fixed", "duplicate_of", "root_cause", "fix_size",
-                 "fix_locations", "approach", "risks", "good_first_issue", "related_prs", "verdict",
-                 "verdict_reason", "confidence", "priority", "owner", "reply_draft", "relevance", "close_reason", "next_steps", "suggested_labels"],
+    "required": ["tldr", "relevance", "type", "already_fixed", "duplicate_of",
+                 "reproduced", "repro_details", "failing_test", "severity", "impact", "frequency", "workaround",
+                 "root_cause", "safeguards", "fix_steps", "fix_locations", "fix_size", "backward_compat", "risks",
+                 "verdict", "verdict_reason", "close_reason", "reply_draft", "next_steps", "suggested_labels"],
     "properties": {
         "tldr": _t("One sentence, max 25 words: the symptom a user sees, in plain words. Not the cause and no code names"),
+        # 1. Is it relevant?
+        "relevance": {"type": "object", "additionalProperties": False, "required": ["verdict", "note"],
+                      "properties": {"verdict": {"enum": ["relevant", "promotional", "spam", "off_topic", "unclear"]},
+                                     "note": _t("One sentence: why this is or is not about the project")}},
         "type": {"enum": ["bug", "feature", "question", "docs", "duplicate", "invalid"]},
-        "area": _t("Component or module, max 6 words"),
-        "versions": _t("Affected versions, or 'unknown'"),
-        "severity": {"enum": ["critical", "major", "minor", "cosmetic", "none"]},
-        "impact": _t("Who is affected and how often. Max 2 sentences"),
-        "workaround": _t("One sentence, or empty string if there is none"),
+        # 2. Is it already handled?
+        "already_fixed": {"enum": ["no", "yes", "maybe"]},
+        "duplicate_of": {"type": "array", "items": {"type": "integer"}, "maxItems": 3},
+        # 3. Did we reproduce it on main?
         "reproduced": {"enum": ["yes", "no", "unable", "not_applicable"]},
         "repro_details": _t("Max 2 sentences: what you ran and the result. No setup or approval narration"),
         "failing_test": {"type": "object", "additionalProperties": False, "required": ["path", "code"],
                          "properties": {"path": _t("Suggested test file path, or empty"),
-                                        "code": _t("A minimal pytest test that FAILS on main, max 40 lines; empty string if none")}},
-        "already_fixed": {"enum": ["no", "yes", "maybe"]},
-        "duplicate_of": {"type": "array", "items": {"type": "integer"}, "maxItems": 3},
-        "root_cause": _t("Max 3 sentences: the mechanism, naming the function. No file paths or line numbers (fix_locations has them)"),
+                                        "code": _t("A minimal test that FAILS on main, max 40 lines; empty string if none")}},
+        # 4. Who is affected, how badly, how often?
+        "severity": {"enum": ["critical", "major", "minor", "cosmetic", "none"]},
+        "impact": _t("Max 2 sentences: which users are hit and what happens to them, naming the realistic caller or input"),
+        "frequency": {"enum": ["common", "niche", "rare", "unknown"]},
+        "workaround": _t("One sentence, or empty string if there is none"),
+        # 5. What is the bug in the code?
+        "root_cause": _t("Max 2 short sentences: how it happens in the code, naming the function in backticks. No file paths "
+                         "(fix_locations has them) and no guesses"),
+        "safeguards": _t("One sentence: an existing check that already prevents or limits it, and where; empty if none"),
+        # 6. What is the fix, and how big is it?
+        "fix_steps": {"type": "array", "minItems": 1, "maxItems": 4,
+                      "items": _t("One step of the fix, max 20 words, an imperative; code names in backticks")},
+        "fix_locations": {"type": "array", "maxItems": 4, "items": _t("path:line - what to change there, max 12 words")},
         "fix_size": {"enum": ["small", "medium", "large", "unknown"]},
-        "fix_locations": {"type": "array", "maxItems": 4, "items": _t("path:line - what to change")},
-        "approach": _t("Max 3 sentences: the likely fix"),
+        "backward_compat": _t("One sentence: does the fix keep existing inputs, data and error behavior working, and for whom not"),
         "risks": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
-        "good_first_issue": {"type": "boolean"},
-        "related_prs": {"type": "array", "maxItems": 6,
-                        "items": {"type": "object", "additionalProperties": False, "required": ["number", "assessment"],
-                                  "properties": {"number": {"type": "integer"}, "assessment": _t("Max 2 sentences: does it really fix this issue?")}}},
-        "verdict": {"enum": ["merge", "needs_changes", "needs_human", "close", "needs_info"]},
+        # 7. The recommendation. Issues only: whether a PR is good is decided by the PR review, which the maintainer starts.
+        "verdict": {"enum": ["needs_human", "needs_info", "close"]},
         "verdict_reason": _t("One sentence"),
-        "confidence": {"enum": ["low", "medium", "high"]},
-        "priority": {"enum": ["p1", "p2", "p3", "p4"]},
-        "owner": _t("Best person or team to handle it, from CODEOWNERS / git history"),
+        "close_reason": {"enum": ["not_planned", "duplicate", "completed", "none"]},
         "reply_draft": _t("Short friendly comment to the reporter (max 4 sentences). When verdict is close, this is the "
                           "comment posted when closing. Empty only if none is needed"),
-        "relevance": {"type": "object", "additionalProperties": False, "required": ["verdict", "note"],
-                      "properties": {"verdict": {"enum": ["relevant", "promotional", "spam", "off_topic", "unclear"]},
-                                     "note": _t("One sentence: why this is or is not about the project")}},
-        "close_reason": {"enum": ["not_planned", "duplicate", "completed", "none"]},
         "next_steps": NEXT_STEPS,
         "suggested_labels": LABELS_SCHEMA,
     },

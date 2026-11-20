@@ -246,3 +246,48 @@ details.rvc{margin-top:8px}details.rvc summary{cursor:pointer;color:var(--accent
 .wk-now .fi{color:var(--mute);flex:none;display:flex}.wk-now .ft{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-now.k-run .ft,.wk-now.k-read .ft,.wk-now.k-search .ft,.wk-now.k-write .ft{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 .live.work .stp{padding-top:18px;padding-bottom:18px}
+
+/* The issue analysis: one card of questions. Each row is a status mark, the question and a one-line answer;
+   the full answer opens below. Rows that need the maintainer are tinted at the edge and start open. */
+.qcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);margin-bottom:12px;overflow:hidden}
+.qhead{padding:16px 18px 14px}
+.qhead .tldr{margin:0}
+.qhead .badges{margin:10px 0 0}
+.qsum{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 18px;border-top:1px solid var(--line2);background:var(--canvas);font-size:13px}
+.qneed{color:var(--close)}.qfine{color:var(--merge)}
+.q{border-top:1px solid var(--line2);box-shadow:inset 3px 0 0 transparent}
+.q.bad{box-shadow:inset 3px 0 0 var(--close)}.q.warn{box-shadow:inset 3px 0 0 var(--changes)}
+.q>summary,div.q{display:grid;grid-template-columns:20px 150px minmax(0,1fr) 14px;gap:4px 12px;padding:11px 18px;align-items:center}
+.q>summary{list-style:none;cursor:pointer}
+.q>summary::-webkit-details-marker{display:none}
+.q>summary:hover{background:var(--canvas)}
+.q>summary::after{content:"";width:7px;height:7px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg);margin-top:-4px;transition:transform .15s}
+.q[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+.qm{width:20px;height:20px;border-radius:50%;display:grid;place-items:center}
+.qm.ok{background:var(--mergebg);color:var(--merge)}.qm.bad{background:var(--closebg);color:var(--close)}
+.qm.warn{background:var(--changesbg);color:var(--changes)}.qm.mute{background:var(--canvas);color:var(--mute)}
+.qq{color:var(--mute);font-weight:600;font-size:13px}
+.qs{font-weight:600;min-width:0}
+.q.bad .qs{color:var(--close)}.q.warn .qs{color:var(--changes)}
+.qs code,.qx code{font-size:.86em;padding:1px 5px;border-radius:5px;background:var(--canvas);border:1px solid var(--line2);font-weight:500}
+.qx{padding:0 18px 14px 50px;line-height:1.55}
+.qx>p{margin:0 0 8px;max-width:72ch}
+.qx .qline{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-size:13px;color:var(--ink2)}
+.qx .qline>svg{align-self:center}
+.qx .qlab{margin:12px 0 4px;color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.qx ul{margin:0 0 8px;padding-left:18px}
+.qx pre{max-height:360px;overflow:auto}
+.qsteps{margin:0 0 4px;padding-left:20px;max-width:72ch}
+.qsteps li{margin:3px 0;padding-left:2px}
+.qlocs{list-style:none!important;margin:10px 0 0!important;padding:10px 0 0!important;border-top:1px dashed var(--line2);display:grid;gap:8px}
+.qlocs li{display:grid;gap:1px;font-size:13px}
+.qlocs code{background:none;border:0;padding:0;font-size:12px;color:var(--mute);word-break:break-all}
+.qlocs span{color:var(--ink2)}
+.drec{margin-bottom:14px}
+.decide .sugl{margin:12px 0 0}
+@media (max-width:640px){
+  .q>summary,div.q{grid-template-columns:20px minmax(0,1fr) 14px;padding:11px 16px}
+  .qq{grid-column:2;grid-row:1}.qs{grid-column:2;grid-row:2}.q>summary::after{grid-column:3;grid-row:1}
+  .qm{grid-row:1/span 2;align-self:start}
+  .qx{padding:0 16px 14px 48px}
+}

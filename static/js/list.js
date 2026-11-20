@@ -151,7 +151,7 @@ async function staleCheck(){
 setInterval(staleCheck,18e4);
 /* Auto-run: a step that is obviously next starts by itself, with a visible countdown and a Cancel button.
    - an issue with no analysis yet: the analysis, after 6 seconds
-   - an analyzed issue whose open PR has no review yet: the PR review, after 3 seconds
+   A PR is never reviewed by itself: the maintainer starts that from "Your decision".
    It is cancelled by Cancel, by leaving the issue (Home, another issue), by starting the step by hand, or when the window
    is not in front. Once cancelled, that step does not auto-run again in this session. */
 S.autoOff=S.autoOff||{};
@@ -161,10 +161,7 @@ function autoPlan(it){
   const n=it.number,R=S.reports["issue"+n]?.report;
   if(S.tab!=="analysis")return null;   // the countdown sits in the analysis tab
   if(!R)return busy("issue",n)?null:{what:"issue",n,sec:6,label:"Analyzing"};
-  if(R.verdict==="close")return null;
-  const t=reviewTarget(it,R);
-  if(!t||S.reports["pr"+t]?.report||busy("pr",t))return null;
-  return {what:"pr",n,t,sec:3,label:`Reviewing PR #${t}`};
+  return null;
 }
 function cancelAuto(remember,why){
   if(!S.auto)return;clearInterval(S.auto.tm);if(remember===true)S.autoOff[autoKey(S.auto)]=true;S.auto=null;

@@ -28,16 +28,16 @@ function md(it,R){
 ${R.tldr}
 
 - Type: ${TYPE[R.type]||R.type}, severity: ${R.severity}, priority: ${(R.priority||"").toUpperCase()}
-- Reproduced: ${R.reproduced}. Fix size: ${R.fix_size}${R.good_first_issue?" (good first issue)":""}
-- Impact: ${R.impact}
+- Reproduced: ${R.reproduced}. Fix size: ${R.fix_size}
+- Impact: ${R.impact}${R.frequency&&R.frequency!=="unknown"?` (${R.frequency})`:""}
 - Workaround: ${R.workaround||"none known"}
 
-**Next step:** ${R.verdict_reason} (confidence: ${R.confidence})
+**Next step:** ${R.verdict_reason}${R.confidence?` (confidence: ${R.confidence})`:""}
 
-**Root cause:** ${R.root_cause}
+**Root cause:** ${R.root_cause}${R.safeguards?`\n\n**Existing safeguards:** ${R.safeguards}`:""}
 ${R.fix_locations.map(x=>"- `"+x+"`").join("\n")}
 
-**Approach:** ${R.approach}
+**Fix:**${(R.fix_steps||[]).length?"\n"+R.fix_steps.map((x,i)=>`${i+1}. ${x}`).join("\n"):" "+(R.approach||"")}${R.backward_compat?`\n\n**Compatibility:** ${R.backward_compat}`:""}
 ${R.failing_test&&R.failing_test.code?`\n**Failing test** (\`${R.failing_test.path}\`):\n\`\`\`python\n${R.failing_test.code}\n\`\`\`\n`:""}${rp?`\n**Related PRs:**\n${rp}\n`:""}${R.risks.length?`\n**Risks:**\n${R.risks.map(x=>"- "+x).join("\n")}\n`:""}`}
 
 /* Copy-as-markdown text of a PR review (same menu as the issue's). */

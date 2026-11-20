@@ -6,6 +6,7 @@ import shlex
 import shutil
 import sys
 import time
+import uuid
 from pathlib import Path
 from .config import DATA, STALE_DAYS, SWEEP_AGE_HOURS, SYNC_EVERY_MIN, WORK
 from .github_read import item_state
@@ -171,11 +172,27 @@ def ensure_session_dir(repo, kind, number, ts=None):
     return dest, sid, meta
 
 
-def session_extra_dirs(repo, number, dest):
+def run_dirs(key):
+    """The checkout folders of one run: unique per run, so a session that closes only removes its own folders and never
+    those of a newer run on the same item."""
+    wt, rid = WORK / "wt", uuid.uuid4().hex[:8]
+    return wt / f"{key}-{rid}-head", wt / f"{key}-{rid}-base"
+
+
+def saved_dirs(repo, kind, number, ts=None):
+    """The head and base folders a saved run used. Reports from before per-run folders fall back to the old fixed names."""
+    rep = load_report(key_for(repo, kind, number), ts)
+    d = ((rep or {}).get("meta") or {}).get("dirs") or {}
+    wt, key = WORK / "wt", key_for(repo, kind, number)
+    return Path(d.get("head") or wt / f"{key}-head"), Path(d.get("base") or wt / f"{key}-base")
+
+
+def session_extra_dirs(repo, number, dest, ts=None):
     """A PR session also worked in the PR head and base checkouts. --add-dir is not remembered on resume."""
     clone = WORK / repo.replace("/", "__")
-    wt, key = WORK / "wt", key_for(repo, "pr", number)
-    head, base = wt / f"{key}-head", wt / f"{key}-base"
+    head, base = saved_dirs(repo, "pr", number, ts)
+    if (WORK / "wt").resolve() not in head.resolve().parents or (WORK / "wt").resolve() not in base.resolve().parents:
+        raise ValueError("Saved PR checkouts are outside the app folder.")
     info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "baseRefName"], timeout=60).stdout)
     out = []
     if head.resolve() != dest:
@@ -205,7 +222,7 @@ def resume_in_terminal(repo, kind, number, ts=None, update=False):
     return {"opened": opened, "command": command, "session_id": sid}
 
 
-NAME_RE = re.compile(r"^(?P<repo>[\w.-]+__[\w.-]+?)__(?P<kind>issue|pr)(?P<n>\d+)-(?:head|base)$")
+NAME_RE = re.compile(r"^(?P<repo>[\w.-]+__[\w.-]+?)__(?P<kind>issue|pr)(?P<n>\d+)(?:-[0-9a-f]{8})?-(?:head|base)$")
 
 
 last_sweep: dict = {}

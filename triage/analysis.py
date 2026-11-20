@@ -12,9 +12,10 @@ from .config import ALLOWED_TOOLS, BUDGET, DATA, DISALLOWED_TOOLS, GATE_LIMIT, M
 from .feedback import feedback_for_prompt, pr_feedback
 from .gate import gate_text
 from .github_read import issue_context, item_state, label_help, pr_gate, related_for_issue
-from .gitrepo import _git, add_worktree, default_branch, drop_worktree, ensure_clone, ensure_session_dir, freshness, session_extra_dirs, sync_session_checkout
+from .gitrepo import (_git, add_worktree, default_branch, drop_worktree, ensure_clone, ensure_session_dir, freshness, run_dirs, saved_dirs,
+                      session_extra_dirs, sync_session_checkout)
 from .branch import CLOSING_COMMENT, conflict_comment, diff_nature, nature_text, rebase_onto, rebase_text
-from .policy import enforce_conflict, enforce_feedback, enforce_gate, enforce_meaningful
+from .policy import derive_priority, enforce_conflict, enforce_feedback, enforce_gate, enforce_meaningful
 from .prompts import PREFACE_SAME, PROMPT_CHAT, PROMPT_ISSUE, PROMPT_PR, PROMPT_REFRESH
 from .schemas import ISSUE_SCHEMA, PR_SCHEMA
 from .shell import run
@@ -47,7 +48,7 @@ def chat_run(repo, kind, number, message, ts=None):
                 sync_session_checkout(repo, kind, number, ts)
                 extra = []
                 if kind == "pr":
-                    for d in session_extra_dirs(repo, number, dest):
+                    for d in session_extra_dirs(repo, number, dest, ts):
                         wts.append(d)
                         extra += ["--add-dir", str(d)]
                 dirs = list(wts)
@@ -132,7 +133,7 @@ def refresh_report(repo, kind, number, ts=None):
             facts = current_facts(repo, kind, number, meta0, prev.get("report"))
             extra = []
             if kind == "pr":
-                for d in session_extra_dirs(repo, number, dest):
+                for d in session_extra_dirs(repo, number, dest, ts):
                     wts.append(d)
                     extra += ["--add-dir", str(d)]
             log(job, "step", "Asking Claude to update the report", "Updating the report")
@@ -150,6 +151,8 @@ def refresh_report(repo, kind, number, ts=None):
                 except Exception:  # noqa: BLE001
                     rel = []
             enforce_gate(kind, report, meta0.get("gate"), rel, job)
+            if kind == "issue":
+                derive_priority(report)
             if kind == "pr":
                 try:
                     enforce_feedback(report, pr_feedback(repo, number), job)
@@ -242,7 +245,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             main_sha = _git(clone, "rev-parse", f"origin/{default_branch(clone)}", check=False)
             wt_dir = WORK / "wt"
             wt_dir.mkdir(exist_ok=True)
-            head_dir, base_dir = wt_dir / f"{key}-head", wt_dir / f"{key}-base"
+            head_dir, base_dir = run_dirs(key)           # this run's own folders: closing another session never removes them
             strip = [(str(head_dir) + "/", ""), (str(base_dir) + "/", "base/")]
             cwd, cwd_ref = head_dir, "origin/HEAD"
             gate, rel_full, fb, rebase, nature = None, [], None, None, None
@@ -279,7 +282,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                     log(job, "step", f"Using the open session of issue #{parent}", "No need to start Claude again")
                     extra, preface, head_note = [], PREFACE_SAME.format(issue=parent), "(the PR branch; use absolute paths)"
                 elif sid_resume:
-                    issue_head = wt_dir / f"{key_for(repo, 'issue', parent)}-head"
+                    issue_head = saved_dirs(repo, "issue", parent)[0]   # the issue session resumes in its own folder
                     log(job, "step", f"Reopening the session of issue #{parent}")
                     add_worktree(clone, repo, issue_head, "origin/HEAD")
                     wts.append(issue_head)
@@ -338,7 +341,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
 
             if reuse and not live.get(sid_resume):
                 reuse = False                       # it closed while we were preparing: resume it the usual way
-                issue_head = wt_dir / f"{key_for(repo, 'issue', parent)}-head"
+                issue_head = saved_dirs(repo, "issue", parent)[0]
                 add_worktree(clone, repo, issue_head, "origin/HEAD")
                 wts.append(issue_head)
                 strip.append((str(issue_head) + "/", "issue/"))
@@ -392,6 +395,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                     m = re.search(r"\{.*\}", final["result"], re.S)
                     report = json.loads(m.group(0)) if m else None
             enforce_gate(kind, report, gate, rel_full, job)
+            if kind == "issue":
+                derive_priority(report)
             if kind == "pr":
                 enforce_feedback(report, fb, job)
                 enforce_conflict(report, rebase, job)
@@ -419,7 +424,8 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                          "cost_usd": (final or {}).get("total_cost_usd"), "tokens": tokens,
                          "turns": (final or {}).get("num_turns"), "session_id": sid, "mode": mode,
                          "parent_issue": parent, "cwd": str(cwd), "cwd_ref": cwd_ref, "gate": gate, "rebase": rebase, "nature": nature,
-                         "main_sha": main_sha, "related_states": {p["number"]: p["state"] for p in rel_full}},
+                         "main_sha": main_sha, "related_states": {p["number"]: p["state"] for p in rel_full},
+                         "dirs": {"head": str(head_dir), "base": str(base_dir)}},
             }, indent=1))
             hist = DATA / "history" / key
             hist.mkdir(parents=True, exist_ok=True)
