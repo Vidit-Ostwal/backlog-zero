@@ -12,7 +12,7 @@ from .config import (ACCEPT_OUTSIDE_REQUESTS, APPROVE_CI, APP_NAME, APP_TAGLINE,
 from .feedback import pr_feedback
 from .github_read import auth_status, get_issue, list_items, pending_workflows, pr_branch_info, pr_gate, pr_since, pr_states, related_for_issue
 from .github_write import add_labels, approve_workflows, close_issue, close_pr, merge_pr, review_pr, update_pr_branch
-from . import ci, live, rules, setup
+from . import ci, inline_review, live, rules, setup
 from .gitrepo import checkout_info, freshness, resume_in_terminal, storage_report, sweep, sweeper, sync_repo, sync_status
 from .state import jobs
 from .stats import stats, usage_summary
@@ -165,6 +165,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/issue":
                 repo, kind, q = self.params()
                 self.send_json(get_issue(repo, int(q["number"])))
+            elif path == "/api/inline-review":
+                repo, kind, q = self.params()
+                self.send_json(inline_review.status(repo, int(q["number"])))
             elif path == "/api/job":
                 q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
                 j = jobs.get(q.get("key", ""))
@@ -339,6 +342,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "bad request"}, 400)
                 try:
                     return self.send_json(approve_workflows(b["repo"], int(b["number"]), str(b.get("head") or "")))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"error": f"GitHub refused it: {str(e)[:300]}"}, 422)
+            if route in ("/api/inline-review/draft", "/api/inline-review/discard", "/api/github/review-inline"):
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not REPO_RE.match(str(b.get("repo", ""))) or int(b.get("number", 0)) <= 0:
+                    return self.send_json({"error": "bad request"}, 400)
+                repo, number = b["repo"], int(b["number"])
+                try:
+                    if route.endswith("/draft"):
+                        inline_review.draft(repo, number)
+                        return self.send_json({"ok": True})
+                    if route.endswith("/discard"):
+                        inline_review.discard_draft(repo, number)
+                        return self.send_json({"ok": True})
+                    if not isinstance(b.get("comments", []), list):
+                        return self.send_json({"error": "bad request"}, 400)
+                    return self.send_json(inline_review.post(repo, number, str(b.get("body") or ""), b.get("comments") or [], str(b.get("head") or "")))
                 except ValueError as e:
                     return self.send_json({"error": str(e)}, 400)
                 except Exception as e:  # noqa: BLE001

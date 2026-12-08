@@ -66,17 +66,34 @@ function evHTML(o){
     :`<button class="tl-ev" data-openpr="${o.n}" title="Open the review of PR #${o.n}">${ic("pr",14)}<b>PR #${o.n} ${h.mode==="refresh"?"report updated":"reviewed"}</b>${chip}<span class="mut">${meta}</span></button>`;
 }
 function msgHTML(m,from,at){
-  const tag=from?`<span class="tl-from">${esc(from)}</span>`:"",when=at?`<span class="mt" title="${esc(at)}">${esc(tlAt(at))}</span>`:"";
+  const tag=from?`<span class="tl-from">In ${esc(from)}</span>`:"",when=at?`<span class="mt" title="${esc(at)}">${esc(tlAt(at).slice(6))}</span>`:"";
   const cp=`<button class="cpy mcp" data-copy-msg="${esc(m.text)}" title="Copy this message" aria-label="Copy this message">${ic("copy",13)}</button>`;
-  return m.role==="user"?`<div class="msg user">${tag}${esc(m.text)}${when}</div>`:m.role==="error"?`<div class="msg err">${esc(m.text)}</div>`
-    :`<div class="msg bot">${cp}${tag}<div class="md">${mdLite(m.text)}</div><div class="mm">${when?when+" \u00b7 ":""}${m.cost!=null?money(m.cost)+", ":""}${m.turns?m.turns+" turns, ":""}${m.actions?m.actions+" actions, ":""}${m.seconds||0}s</div></div>`;
+  const cost=[m.cost!=null?money(m.cost):"",m.turns?m.turns+" turns":"",m.actions?m.actions+" actions":""].filter(Boolean).join(", ");
+  return m.role==="user"?`<div class="msg user">${tag}<div class="ut">${esc(m.text)}</div>${when?`<div class="mm">${when}</div>`:""}</div>`
+    :m.role==="error"?`<div class="msg err">${ic("alert",14)}<span>${esc(m.text)}</span></div>`
+    :`<div class="msg bot"><div class="who"><span class="av">C</span><b>Claude</b>${tag}</div>${cp}<div class="md">${mdLite(m.text)}</div><div class="mm" ${cost?`title="${esc(cost)}"`:""}>${when?when+" \u00b7 ":""}${m.seconds?fm(m.seconds):""}</div></div>`;
+}
+// What Claude already knows in this session, said once at the top, so a first question needs no setup.
+function ctxHTML(kind,n){
+  const it=S.items[S.sel],sid=sidOf(kind,n);if(!it)return"";
+  const prs=it.related.filter(p=>sidOf("pr",p.number)===sid&&!(kind==="pr"&&p.number===n)).map(p=>"#"+p.number);
+  const what=kind==="pr"?`its review of PR #${n}`:`its analysis of issue #${n}`;
+  return `<div class="ch-ctx">${ic("bookmark",14)}<span>Claude remembers ${what}${prs.length?` and its review of PR ${prs.join(", ")}`:""}. Ask follow-ups, have it run a test, or try an idea in the code. Nothing is posted to GitHub from here.</span></div>`;
+}
+function startHTML(kind,n,R){
+  return `<div class="ch-start"><b>What do you want to know?</b><div class="ch-cards">${suggList(kind,R).map(([l,t])=>`<button class="ch-card" data-sugg="${kind}:${n}" data-text="${esc(t)}" title="${esc(t)}">${ic("comment",14)}<span>${esc(l)}</span></button>`).join("")}</div></div>`;
+}
+function suggList(kind,R){
+  const extra=((R&&R.next_steps)||[]).filter(x=>["validate_test","investigate","other","reply"].includes(x.kind)).map(x=>[x.label,x.message]);
+  return [...extra,...SUGG[kind].map(t=>[t,t])].slice(0,4);
 }
 function msgsHTML(kind,n){
-  const tl=timeline(kind,n),j=S.jobs[jk(kind,n)+"__chat"],msgs=(S.chat[kind+n]||{}).messages||[];
+  const tl=timeline(kind,n),j=S.jobs[jk(kind,n)+"__chat"],msgs=(S.chat[kind+n]||{}).messages||[],run=chatBusy(kind,n);
   // A reply that failed shows in the transcript with a way to try again, unless the saved chat already says so.
-  const fail=j?.status==="error"&&msgs.length&&msgs[msgs.length-1].role!=="error"&&lastUserText(kind,n)?`<div class="msg err">Claude could not reply: ${esc(j.error||"the session failed")}<div><button class="btn sm" data-chat-retry="${kind}:${n}">Retry</button></div></div>`:"";
-  const empty=`<div class="ch-empty">No messages yet. Pick a suggestion or tell Claude what to do.</div>`,talked=tl.some(o=>o.msg);
-  return (tl.length?tl.map(o=>o.ev?evHTML(o):msgHTML(o.msg,o.from,o.at)).join(""):"")+(talked?"":empty)+fail;
+  const fail=j?.status==="error"&&msgs.length&&msgs[msgs.length-1].role!=="error"&&lastUserText(kind,n)?`<div class="msg err">${ic("alert",14)}<span>Claude could not reply: ${esc(j.error||"the session failed")}</span><button class="btn sm" data-chat-retry="${kind}:${n}">Retry</button></div>`:"";
+  const talked=tl.some(o=>o.msg),R=(kind==="issue"?S.reports["issue"+n+(S.viewTs[n]?"@"+S.viewTs[n]:"")]:S.reports["pr"+n])?.report;
+  return ctxHTML(kind,n)+tl.map(o=>o.ev?evHTML(o):msgHTML(o.msg,o.from,o.at)).join("")+(talked||run?"":startHTML(kind,n,R))+fail
+    +(run?`<div id="chat-live-${kind}${n}" class="ch-live"></div>`:"");
 }
 // The analysis and the PR reviews live in other files than the chat, so fetch them for this issue (at most every 10 seconds).
 let tlAtLoad={};
@@ -86,21 +103,18 @@ async function loadTimeline(it){
     ...it.related.map(async p=>{const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=pr&number=${p.number}`).catch(()=>null);if(d)S.chat["pr"+p.number]=d})]);
   if(S.items[S.sel]===it)document.querySelectorAll(".ch-body").forEach(c=>{const m=c.id.match(/^cb-(issue|pr)(\d+)$/);if(m)drawChat(m[1],+m[2])});
 }
-function drawChat(kind,n){const b=$("#cb-"+kind+n);if(!b)return;b.innerHTML=msgsHTML(kind,n);b.scrollTop=b.scrollHeight}
-function chatHTML(kind,n,R,meta,tall){
-  if(!meta?.session_id)return `<div class="panel"><div class="ph" style="padding:20px"><b>Chat is not available yet</b>${needSess(kind)}</div></div>`;
-  const id=kind+n,run=chatBusy(kind,n);loadTimeline(S.items[S.sel]);
-  const extra=((R&&R.next_steps)||[]).filter(x=>["validate_test","investigate","other","reply"].includes(x.kind)).map(x=>[x.label,x.message]);
-  const sugg=[...extra,...SUGG[kind].map(t=>[t,t])].slice(0,4);
-  return `<div class="chat${tall?" tall":""}" id="chat-${id}"><div class="ch-h"><b>Talk to Claude</b><span class="mut">One session: the analysis, the PR reviews and this conversation</span><span class="sp"></span>
-    <button class="btn sm" data-chat-update="${kind}:${n}" ${run?"disabled":""} title="${run?WAIT_TIP:"Ask Claude to rewrite its report using what you discussed"}">Update the report</button>
-    <button class="btn sm" data-chat-term="${kind}:${n}" title="Open this session in a new Terminal window">${ic("term",14)}Terminal</button></div>
+function drawChat(kind,n){const b=$("#cb-"+kind+n);if(!b)return;b.innerHTML=msgsHTML(kind,n);if(chatBusy(kind,n))drawLive(jk(kind,n)+"__chat");b.scrollTop=b.scrollHeight}
+function chatHTML(kind,n,R,meta){
+  if(!meta?.session_id)return `<div class="ch-none"><b>Chat is not available yet</b><span>${needSess(kind)}</span></div>`;
+  const id=kind+n,run=chatBusy(kind,n),talked=timeline(kind,n).some(o=>o.msg);loadTimeline(S.items[S.sel]);
+  const chips=talked&&!run?`<div class="ch-sugg">${suggList(kind,R).slice(0,3).map(([l,t])=>`<button class="nchip" data-sugg="${kind}:${n}" data-text="${esc(t)}" title="${esc(t)}"><span>${esc(l)}</span></button>`).join("")}</div>`:"";
+  return `<div class="chat" id="chat-${id}">
     <div class="ch-body" id="cb-${id}">${msgsHTML(kind,n)}</div>
-    ${run?`<div id="chat-live-${id}"></div>`:""}
     <div class="rules" id="rules-${id}">${rulesHTML(kind,n)}</div>
-    <div class="ch-sugg">${sugg.map(([l,t])=>`<button class="nchip" data-sugg="${kind}:${n}" data-text="${esc(t)}" ${run?`disabled title="${WAIT_TIP}"`:`title="${esc(t)}"`}><span>${esc(l)}</span></button>`).join("")}</div>
-    <div class="ch-in"><textarea id="ci-${id}" rows="2" placeholder="Tell Claude what to do next. Enter sends, Shift+Enter adds a line.">${esc(S.draft[id]||"")}</textarea><button class="btn primary${run?" busy":""}" data-send="${kind}:${n}" ${run?`disabled title="${WAIT_TIP}"`:""}>${run?`<span class="spin"></span>${chatWord(kind,n)}`:"Send"}</button></div>
-    ${run?`<div class="ch-note" role="status"><span class="spin"></span>${chatWord(kind,n)} You can type your next message now and send it when Claude finishes.</div>`:""}</div>`;
+    ${chips}
+    <div class="ch-in${run?" busy":""}"><textarea id="ci-${id}" rows="1" placeholder="${run?"Claude is replying. Type your next message meanwhile\u2026":`Ask Claude about ${kind==="pr"?"PR":"issue"} #${n}\u2026`}" aria-label="Message to Claude">${esc(S.draft[id]||"")}</textarea>
+      <button class="ch-send" data-send="${kind}:${n}" ${run?`disabled title="${WAIT_TIP}"`:'title="Send (Enter)"'} aria-label="Send">${run?'<span class="spin"></span>':ic("send",16)}</button></div>
+    <div class="ch-hint"><span><kbd>Enter</kbd> to send \u00b7 <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line \u00b7 <kbd>\u2191</kbd> for your last message</span></div></div>`;
 }
 async function loadChat(kind,n){
   const d=await api(`/api/chat?repo=${encodeURIComponent(repo())}&kind=${kind}&number=${n}`).catch(()=>null);

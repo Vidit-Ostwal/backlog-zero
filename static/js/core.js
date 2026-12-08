@@ -15,7 +15,7 @@ const P={check:'<path d="M3 8.5l3.2 3L13 4.5"/>',x:'<path d="M4 4l8 8M12 4l-8 8"
  kb:'<rect x="1.8" y="4" width="12.4" height="8" rx="1.6"/><path d="M4.5 7h.1M7 7h.1M9.5 7h.1M12 7h.1M5 9.8h6"/>',
  repo:'<path d="M3 2.5h8.5a1.5 1.5 0 011.5 1.5v9.5H4.5A1.5 1.5 0 013 12V2.5zM3 12a1.5 1.5 0 011.5-1.5H13"/>',
  minus:'<path d="M4 8h8"/>',menu:'<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>',bell:'<path d="M3.8 11V7.4a4.2 4.2 0 018.4 0V11l1.2 1.6H2.6zM6.4 14.3a1.7 1.7 0 003.2 0"/>',dot:'<circle cx="8" cy="8" r="2"/>',term:'<path d="M3 4l4 4-4 4M8.5 12.5H13"/>',
- file:'<path d="M4 2.5h5l3 3V13.5H4z"/><path d="M9 2.5v3h3"/>',edit:'<path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 012 2L5.7 12.3z"/>'};
+ file:'<path d="M4 2.5h5l3 3V13.5H4z"/><path d="M9 2.5v3h3"/>',edit:'<path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 012 2L5.7 12.3z"/>',send:'<path d="M8 13V3.5M3.8 7.7L8 3.5l4.2 4.2"/>'};
 const ic=(n,s)=>`<svg class="i" viewBox="0 0 16 16" aria-hidden="true"${s?` style="width:${s}px;height:${s}px"`:""}>${P[n]}</svg>`;
 
 const VT={merge:"Fix ready to merge",needs_changes:"Fix needs work",needs_human:"Needs a fix",close:"Close",needs_info:"Needs info"};

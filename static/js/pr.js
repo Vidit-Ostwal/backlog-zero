@@ -189,30 +189,42 @@ function prRow(p){
 }
 // The actions come last, after everything there is to read: read first, then decide. Approving never waits for CI:
 // it releases held workflow runs, approves, and (if you choose) turns on auto-merge so GitHub merges when checks pass.
+// Your decision as the same flowchart as on an issue: Claude's call, then four branches with their options below.
+const PR_BR=[["approve","check","Approve"],["changes","edit","Request changes"],["chat","comment","Dig deeper"],["close","x","Close PR"]];
 function decisionHTML(p,pr,open,done,bi){
   if(!open)return"";
-  const rec=pr?.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+p.number]);
-  const held=S.wf[p.number]?.runs?.length||0,behind=canUpdate(bi),prep=behind||held>0;
+  const n=p.number,rec=pr?.review_action,fail=p.gate&&!p.gate.passes,stale=moved(p,S.reports["pr"+n]);
+  const held=S.wf[n]?.runs?.length||0,behind=canUpdate(bi),prep=behind||held>0;
   const off=fail||stale?"disabled":"",why=stale?"The PR has new commits since this review. Review it again first.":fail?"Over the size gate, so approving is disabled":"";
   const nowOff=off||prep?"disabled":"",nowWhy=why||(prep?"The branch needs updating or CI has not run yet, so enable auto-merge instead":"Approve and merge right now");
-  const pri=a=>rec===a?"primary":"";
-  const sheet=planSteps(p,"auto").map(x=>`<li>${esc(x[0])}</li>`).join("");
-  const com=pr?.review_comment||"";
+  const sess=!!S.reports["pr"+n]?.meta?.session_id,inl=INL[n]?.draft||inlRunning(n);
+  const sug=!pr?"":pr.verdict==="close"?"close":rec==="approve"?"approve":rec==="request_changes"?"changes":"";
+  const cur=S.fopen["decpr:"+n]||(inl?"changes":sug||"approve");
+  const chatN=((S.chat["pr"+n]||{}).messages||[]).filter(m=>m.role==="user").length;
+  const sub={approve:why?(stale?"Review again first":"Over the size gate"):"Merge when CI passes",changes:inl?"Draft in progress":sess?"Comments on lines":"One comment",
+    chat:!sess?"Review it first":chatN?`${chatN} question${chatN===1?"":"s"} asked`:"Ask Claude",close:"Without merging"};
+  const node=([k,icn,t])=>`<button class="dnode${k===cur?" on":""}${k===sug?" sug":""}" data-dbrpr="${n}:${k}" aria-expanded="${k===cur}" ${k==="chat"&&!sess?"disabled":""}>
+    ${k===sug?'<span class="dtag">Suggested</span>':""}<span class="dni">${ic(icn,16)}</span><b>${t}</b><span class="mut">${esc(sub[k])}</span></button>`;
+  const opt=(attrs,icn,t,d,dis)=>`<button class="dch" ${attrs} ${dis?"disabled":""}>${ic(icn,14)}<span class="dch-t"><b>${t}</b><span class="mut">${esc(d)}</span></span></button>`;
+  let opts="";
+  if(cur==="approve")opts=`${abtn(`pr:${n}:auto`,"Approve and enable auto-merge",`data-decide="auto:${n}" ${off}`,"primary",why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}
+      ${abtn(`pr:${n}:now`,"Approve and merge now",`data-decide="now:${n}" ${nowOff}`,"",nowWhy)}
+      ${abtn(`pr:${n}:approve`,"Approve only",`data-decide="approve:${n}" ${off}`,"",why||"Approve on GitHub and leave the merge to someone else")}
+      ${held>0&&CFG.approve_ci?abtn(`pr:${n}:wf`,"Approve and run workflows",`data-wf="${n}"`,"","Lets CI run on this PR without approving it"):""}
+      ${why||nowOff?`<p class="mut dhint">${esc(why||nowWhy)}</p>`:""}
+      <details class="dsheet"><summary class="dsh">What approve and enable auto-merge does</summary><ol>${planSteps(p,"auto").map(x=>`<li>${esc(x[0])}</li>`).join("")}</ol>
+      <p class="mut">${ciPolicy(S.ci[n],n)}</p></details>`;
+  else if(cur==="changes")opts=(inl?"":(sess?opt(`data-rv="request_changes" data-p="${n}"`,"edit","Draft comments on lines","Claude points at the exact lines to change; you edit them before posting"):"")
+      +opt(`data-rvplain="${n}"`,"comment","Write one review comment",pr?.review_comment?"Starts from Claude's review comment; you edit it first":"You write the comment")
+      +`<p class="mut dhint">You see and can edit everything before it is posted.</p>`)+inlineHTML(n);
+  else if(cur==="chat"){const ch=nextChips("pr",n,pr,["review_pr","close","post_review"]);
+    opts=opt(`data-decchatpr="${n}"`,"comment","Open the chat","Ask follow-up questions in this PR's Claude session")+(ch?`<div class="dnext"><span class="mut">Or ask Claude to:</span>${ch}</div>`:"")}
+  else opts=opt(`data-closepr="${n}"`,"x","Close without merging","You see and can edit the closing comment before it is posted");
   return `<section class="decide" id="decide"><h3>Your decision</h3>
-    ${pr?"":`<p class="mut" style="margin:-6px 0 12px">Claude has not reviewed this PR. You can decide without a review: the comment boxes start empty, and nothing is checked for you.</p>`}
-    <div class="dgrid"><div class="dacts">
-      ${abtn(`pr:${p.number}:auto`,"Approve and enable auto-merge",`data-decide="auto:${p.number}" ${off}`,pri("approve"),why||"Approve now. GitHub merges it once the required checks pass; you do not wait for CI.")}
-      ${abtn(`pr:${p.number}:request_changes`,"Request changes",`data-rv="request_changes" data-p="${p.number}"`,pri("request_changes"),"Ask the author for changes")}
-      <details class="more up" id="moreApprove"><summary class="btn" title="Other ways to approve">Other ways to approve \u25be</summary><div class="menu">
-        ${abtn(`pr:${p.number}:now`,"Approve and merge",`data-decide="now:${p.number}" ${nowOff}`,"",nowWhy)}
-        ${nowOff?`<div class="mnote">${esc(nowWhy)}</div>`:""}
-        ${abtn(`pr:${p.number}:approve`,"Approve only",`data-decide="approve:${p.number}" ${off}`,"",why||"Approve on GitHub and leave the merge to someone else")}</div></details>
-      ${pr?.verdict==="close"?abtn(`pr:${p.number}:close`,"Close PR",`data-closepr="${p.number}"`,"primary","Close it on GitHub. You can edit the comment first."):""}
-      ${held>0&&CFG.approve_ci?abtn(`pr:${p.number}:wf`,"Approve and run workflows",`data-wf="${p.number}"`,"","Lets CI run on this PR without approving it"):""}
-    </div>
-    <details class="dsheet"><summary class="dsh">What approve and enable auto-merge does</summary><ol>${sheet}</ol>
-      <p class="mut">${ciPolicy(S.ci[p.number],p.number)}</p></details></div>
-    ${com?`<details class="dcom"><summary>Review comment that will be posted</summary><p>${esc(com)}</p></details>`:""}
+    ${pr?`<div class="vban ${pr.verdict} drec"><span class="bi">${ic(VI[pr.verdict]||"flag",16)}</span><div><b>Claude suggests: ${esc(vt(pr.verdict,"pr"))}</b><p>${mdIn(pr.verdict_reason)}</p></div></div>`
+      :`<p class="mut" style="margin:-6px 0 12px">Claude has not reviewed this PR. You can decide without a review: the comment boxes start empty, and nothing is checked for you.</p>`}
+    <div class="dflow"><div class="dtrunk"></div><div class="dbranches" style="--n:${PR_BR.length}">${PR_BR.map(node).join("")}</div>
+    <div class="dchs" data-for="${cur}">${opts}</div></div>
     ${done?`<p class="ddone">You ${ACT[done.action]||done.action} this on ${esc(done.ts)}.</p>`:""}</section>`;
 }
 const rulingMeta=(p,r2)=>`${decBdg(p.decision)}${branchBdg(p)}`;

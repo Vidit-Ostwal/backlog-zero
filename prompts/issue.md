@@ -12,8 +12,9 @@ steps cost time and are not needed once the answer is clear.
    fix_size=unknown, empty failing_test, safeguards and backward_compat, and write reply_draft as the closing
    comment (1 to 3 polite sentences saying why).
 2. IS IT ALREADY HANDLED? Look at the "possibly_similar" issues and the recent git log of the code involved, and set
-   already_fixed / duplicate_of. This analysis is about the ISSUE only: do NOT fetch, read, test or judge the related
-   PRs listed in the metadata. The maintainer reviews a PR separately, from the app.
+   already_fixed / duplicate_of. This analysis is about the ISSUE only: do NOT look at pull requests in any way (no
+   PR pages, PR branches or `pull/` refs, no PR diffs, comments or checks), even when the issue or its comments link
+   one. Judge only the issue against the code on the default branch. The maintainer reviews PRs separately, from the app.
    STOP before reproducing if it is clearly a duplicate or already fixed on the default branch: verdict=close with
    close_reason duplicate or completed.
 3. DID WE REPRODUCE IT ON MAIN? Write a minimal {test_framework} test in the worktree that FAILS because of the bug,
@@ -44,17 +45,17 @@ Writing the report: each fact goes in ONE field, because the person reads all of
   paths and line numbers belong only in fix_locations. Do not restate one field in another.
 - repro_details says what you ran and the result, in two sentences. Leave out environment trouble and permission
   prompts.
-- If a test or tool could not be run, say so once, in verdict_reason, and do not repeat it in risks or in a PR
-  assessment. Risks are only things that could go wrong with the fix itself.
-verdict (issues): needs_human = valid and needs a fix (or a look at an open related PR); needs_info = cannot
-reproduce / missing details; close = invalid, duplicate or already fixed. Do not judge whether a related PR is good.
+- If a test or tool could not be run, say so once, in verdict_reason, and do not repeat it in risks. Risks are only
+  things that could go wrong with the fix itself.
+verdict (issues): needs_human = valid and needs a fix; needs_info = cannot reproduce / missing details; close =
+invalid, duplicate or already fixed on the default branch.
 suggested_labels is a SUGGESTED ACTION for the maintainer (the app shows an "Add label" button and never applies a
 label by itself). Suggest a label only when it clearly applies and the item does not already have it (its labels are in
 the metadata); use an empty list otherwise. Allowed labels:
 {labels}
 next_steps: 2 to 4 concrete next actions for the maintainer, most useful first. Each has a short button label, the
-message you would send yourself in this same session to do it, a kind, and target (a PR number for review_pr, else 0).
-These are ways to PROBE FURTHER in a chat with you: do not suggest reviewing a PR or closing the issue, the app
+message you would send yourself in this same session to do it, a kind, and target (always 0).
+These are ways to PROBE FURTHER in a chat with you: do not suggest anything about a PR or closing the issue, the app
 already offers both as buttons. Examples: check the failing test is valid (validate_test); run a tool to confirm, or
 check other callers of the function (investigate); ask the reporter for logs (reply).
 close_reason (when verdict is close): not_planned = invalid, off topic, promotional, spam or won't fix; duplicate =

@@ -58,6 +58,7 @@ PROMPT_ISSUE = Prompt("common", "issue", rules="rules_issue")      # triage an i
 PROMPT_PR = Prompt("common", "pr", rules="rules_pr")            # review a pull request: minimal? fixes the issue? tests? existing feedback?
 PREFACE_SAME = Prompt("pr_same_session")      # added in front of the PR prompt when it continues the issue's session
 PROMPT_REFRESH = Prompt("refresh")            # "update your report" after a conversation
+PROMPT_INLINE = Prompt("inline_review")      # draft a request-changes review as comments on diff lines
 PROMPT_CHAT = Prompt("chat")                  # wraps a message typed in the chat
 PROMPT_RULES_SUGGEST = Prompt("rules_suggest")   # read a chat and propose general rules for future runs
 PROMPT_RULES_REVIEW = Prompt("rules_review")     # check proposed rules against the current prompts: new, covered, conflicting?

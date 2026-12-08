@@ -12,6 +12,7 @@ function actionModal(o){
     const done=v=>{m.classList.remove("on");resolve(v)};
     $("#gno").onclick=()=>done(null);
     $("#gyes").onclick=()=>{const t=$("#gtext")?.value||"";if(!o.optional&&!o.noText&&!t.trim()){toast(`Write the ${(o.label||"comment").toLowerCase()} first.`,{kind:"error"});return}done({text:t,reason:$("#greason")?.value})};
+    if(o.confirmFor)$("#greason").onchange=e=>{$("#gyes").textContent=o.confirmFor[e.target.value]||o.confirm};
     m.onclick=e=>{if(e.target===m)done(null)};
     ($("#gtext")||$("#gyes")).focus();
   });
@@ -61,19 +62,25 @@ function busyBtn(sel,text){const b=$(sel);if(!b)return()=>{};const h=b.innerHTML
 const who=()=>S.user||"you",NOUNDO=" This can't be undone from here.";
 const retireIt=(it,msg)=>typeof retireDone==="function"?retireDone(it,msg):retire(it);
 const post=(path,body)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-async function closeIssue(it,R){
+// The close button says what it does: GitHub shows "completed" and "not planned" closes differently.
+const CLOSE_ACT={completed:"Mark as completed",duplicate:"Close as duplicate",not_planned:"Close as not planned"};
+const CLOSE_DONE={completed:"marked as completed",duplicate:"closed as a duplicate",not_planned:"closed as not planned"};
+async function closeIssue(it,R,reason){
+  reason=reason||closeReason(R);
   const r=await actionModal({title:`Close issue #${it.number}`,intro:`This closes issue #${it.number} on GitHub as ${who()} and posts the comment below.${NOUNDO} Edit the comment first if you like.`,danger:true,
-    reasons:[["not_planned","Not planned"],["duplicate","Duplicate"],["completed","Completed"]],reason:closeReason(R),
-    label:"Closing comment",optional:false,text:closeText(it,R),confirm:"Close issue"});
+    reasons:[["not_planned","Not planned"],["duplicate","Duplicate"],["completed","Completed"]],reason,
+    label:"Closing comment",optional:false,text:closeText(it,R,reason),confirm:CLOSE_ACT[reason],confirmFor:CLOSE_ACT});
   if(!r)return;
-  const ok=await runSteps(`issue:${it.number}:close`,[["Closing",async()=>{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text})},"Issue closed","closing the issue"]],`Issue #${it.number} closed`);
+  const msg=`Issue #${it.number} ${CLOSE_DONE[r.reason]||"closed"}`;
+  const ok=await runSteps(`issue:${it.number}:close`,[["Closing",async()=>{await post("/api/github/close-issue",{repo:repo(),number:it.number,reason:r.reason,comment:r.text})},"Issue closed","closing the issue"]],msg);
   if(!ok)return;
-  pollEvents();loadActions();retireIt(it,`Issue #${it.number} closed`);
+  pollEvents();loadActions();retireIt(it,msg);
 }
 // A line for the confirmation windows when CI is not green. It warns; it does not block.
 function ciWarn(n){const c=S.ci[n];if(!c||c.state==="success"||c.state==="none")return"";
   return "\n\nHeads up: "+(c.state==="failure"?`CI is failing (${c.failing.slice(0,3).join(", ")}).`:c.state==="waiting"?"CI has not run yet because its workflows wait for your approval.":"CI is still running.");}
-async function postReview(n,action){
+async function postReview(n,action,plain){
+  if(action==="request_changes"&&!plain&&S.reports["pr"+n]?.meta?.session_id)return startInline(n);   // reviewed: comments on lines, drafted by Claude
   const pr=S.reports["pr"+n]?.report||{},ap=action==="approve";
   const L={approve:["Approve","Approve PR #"+n],request_changes:["Request changes","Request changes on PR #"+n]}[action];
   const r=await actionModal({title:L[1],intro:`This posts ${ap?"an approving":"a change-requesting"} review on PR #${n} on GitHub as ${who()}.${NOUNDO}${ap?ciWarn(n):""}\n\nEdit the review comment first if you like.`,danger:!ap,
@@ -256,7 +263,11 @@ async function showPlanner(tag){
   const ents=Object.entries(planOf()).filter(([,e])=>!S.planTag||e.tag===S.planTag).sort((a,b)=>b[1].ts.localeCompare(a[1].ts));
   const got=await Promise.all(ents.map(([n])=>api(`/api/issue?repo=${encodeURIComponent(repo())}&kind=issue&number=${n}`).catch(()=>null)));
   if(seq!==S.seq)return;
-  Object.assign(S,{items:got.filter(Boolean),total:got.filter(Boolean).length,hasNext:false,page:0,cursors:[null],loading:false});
+  // Issues closed on GitHub since they were set aside leave the planner for good (a failed fetch keeps its entry).
+  const gone=got.filter(i=>i&&i.state&&i.state!=="OPEN"),open=got.filter(i=>i&&!gone.includes(i));
+  for(const i of gone)await planWrite(i,"","").catch(()=>{});
+  if(seq!==S.seq)return;
+  Object.assign(S,{items:open,total:open.length,hasNext:false,page:0,cursors:[null],loading:false});
   renderList();showGrid();
 }
 function showIssues(){S.mode="issues";S.planTag="";load(true)}

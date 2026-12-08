@@ -40,9 +40,18 @@ function stageOf(e){
   if(/^Session started/.test(t))return 0;
   return 1;                                                                      // cloning, rebasing, gate, feedback, related items
 }
+const stageNames=kind=>{const n=STAGES.slice();if(kind==="pr")n[2]="Reviewing";return n};
+const stageCur=L=>Math.min(L.stage||0,STAGES.length-1);
+const stageCls=(i,cur,run)=>i<cur||(!run&&i<=cur&&cur===4)?"done":i===cur?(run?"now":"fail"):"";
 function stepperHTML(L,run,kind){
-  const cur=Math.min(L.stage||0,STAGES.length-1),names=STAGES.slice();if(kind==="pr")names[2]="Reviewing";
-  return `<ol class="stp" aria-label="Progress">${names.map((n,i)=>`<li class="stg ${i<cur||(!run&&i<=cur&&cur===4)?"done":i===cur?(run?"now":"fail"):""}"${i===cur?' aria-current="step"':""}><i></i><span>${n}</span></li>`).join("")}</ol>`;
+  const cur=stageCur(L);
+  return `<ol class="stp" aria-label="Progress">${stageNames(kind).map((n,i)=>`<li class="stg ${stageCls(i,cur,run)}"${i===cur?' aria-current="step"':""}><i></i><span>${n}</span></li>`).join("")}</ol>`;
+}
+// The collapsed view: one bar per stage, the current stage and the time. The stepper and log open below it.
+function barsHTML(L,run,kind,sec){
+  const cur=stageCur(L),names=stageNames(kind);
+  return `<span class="wk-bars" role="progressbar" aria-valuemin="0" aria-valuemax="${names.length}" aria-valuenow="${cur+1}" aria-valuetext="${esc(names[cur])}">${names.map((n,i)=>`<i class="${stageCls(i,cur,run)}" title="${esc(n)}"></i>`).join("")}</span>
+    <span class="wk-lbl">${run?esc(names[cur]):"Stopped"}</span>${run?`<span class="wk-tm">${fm(sec)}</span>`:""}`;
 }
 function drawLive(kk){
   const el=liveEl(kk);if(!el)return;
@@ -53,19 +62,29 @@ function drawLive(kk){
   const old=el.querySelector(".feed"),stick=!old||old.scrollHeight-old.scrollTop-old.clientHeight<40;
   const feed=`<ol class="feed">${feedHTML(L.events.slice(-120),kk,true,run)||'<li class="fe"><span class="fi">'+ic("dot",14)+'</span><span class="ft mut">'+(upd?"Updating the report\u2026":WAIT1)+'</span><span></span></li>'}</ol>`;
   const head=`<div class="lv-h">${run?'<span class="spin"></span>':ic("alert")}<b>${esc(run?(upd?"Updating the report\u2026":L.phase||j.phase||(chat?"Replying\u2026":"Working\u2026")):"Session stopped")}</b><span class="sp"></span>${run?`<span>${fm(sec)} elapsed</span>`:""}<span>${acts} actions</span></div>`;
-  if(chat){el.innerHTML=`<div class="live ${run?"":"failed"}">${head}${feed}</div>`}
+  if(chat){   // a bubble in the conversation: what Claude is doing now, the steps one click away
+    const body=el.closest(".ch-body"),near=!body||body.scrollHeight-body.scrollTop-body.clientHeight<80,id=kk+":steps",last=L.events[L.events.length-1];
+    el.innerHTML=`<div class="msg bot working"><div class="who"><span class="av">C</span><b>${run?"Claude is working":"Claude stopped"}</b><span class="mt">${run?fm(sec):""}</span></div>
+      <div class="wk-line">${run?'<span class="typing"><i></i><i></i><i></i></span>':ic("alert",14)}<span>${esc(last?last.text:upd?"Updating the report":L.phase||j.phase||"Reading your message")}</span></div>
+      ${acts?`<details class="lvlog" ${S.fopen[id]?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary>${acts} step${acts===1?"":"s"} so far</summary>${feed}</details>`:""}</div>`;
+    if(body&&near)body.scrollTop=body.scrollHeight}
   else{const id=kk+":log",open=S.fopen[id]??!run,m=kk.match(/__(issue|pr)(\d+)$/)||[],kind=m[1],num=m[2];
     const last=L.events[L.events.length-1],now=last?`<div class="wk-now k-${last.kind}"><span class="fi">${ic(KI[last.kind]||"dot",14)}</span><span class="ft">${esc(last.text)}</span></div>`:"";
     const what=upd?"Updating the report":kind==="pr"?"Reviewing PR":"Analyzing issue",sub=run?(L.phase||j.phase||"Working"):(j.error||"The session stopped before the report was ready");
-    el.innerHTML=`<div class="live work ${run?"":"failed"}"><div class="wk-h"><div class="wk-t"><b>${run?`${what} #${num}`:"Session stopped"}</b><span class="wk-s">${run?'<i class="wk-dot"></i>':""}${esc(sub)}</span></div>
+    const wid=kk+":wk",wopen=!!S.fopen[wid];    // closed by default, for issues and PRs alike
+    el.innerHTML=`<div class="live work ${run?"":"failed"}"><details class="wkd" ${wopen?"open":""} ontoggle="S.fopen['${esc(wid)}']=this.open">
+      <summary class="wk-sum" title="Show the stages and the session log">${barsHTML(L,run,kind,sec)}</summary><div class="wk-h"><div class="wk-t"><b>${run?`${what} #${num}`:"Session stopped"}</b><span class="wk-s">${run?'<i class="wk-dot"></i>':""}${esc(sub)}</span></div>
       <div class="wk-m">${run?`<b class="wk-time">${fm(sec)}</b>`:""}<span>${acts} action${acts===1?"":"s"}</span></div></div>
       ${stepperHTML(L,run,kind)}${run?now:""}
-      <details class="lvlog" ${open?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary>Session log</summary>${feed}</details></div>`}
+      <details class="lvlog" ${open?"open":""} ontoggle="S.fopen['${esc(id)}']=this.open"><summary>Session log</summary>${feed}</details></details></div>`}
   const f=el.querySelector(".feed");if(f&&stick)f.scrollTop=f.scrollHeight;
 }
 
 function renderDetail(){
   const box=$("#detail"),it=S.items[S.sel];
+  // A redraw of the same view (a click on a decision option, a finished job) keeps both scroll positions where they were.
+  const vk=`${S.sel}:${S.tab}:${S.prView}`,same=renderDetail.vk===vk,y0=box.scrollTop,y1=$("#detail .dpr")?.scrollTop||0;
+  renderDetail.vk=vk;
   if(!it){box.innerHTML=`<div class="ph"><b>Select an issue</b>Its analysis and related PRs open here.</div>`;return}
   const ts=S.viewTs[it.number],kk=jk("issue",it.number),r=S.reports["issue"+it.number+(ts?"@"+ts:"")]||{},R=r.report,b=busy("issue",it.number),j=S.jobs[kk];
   const showLive=b||j?.status==="error";
@@ -88,12 +107,16 @@ function renderDetail(){
   $("#go")?.addEventListener("click",()=>{cancelAuto();analyze("issue",it.number)});
   $("#plan")?.addEventListener("click",()=>setAside(it));
   $("#cp")?.addEventListener("click",()=>navigator.clipboard.writeText(md(it,R)).then(()=>toast("Copied")));
-  $("#closeIssue")?.addEventListener("click",()=>closeIssue(it,R));
+  $$("[data-dbr]").forEach(t=>t.onclick=()=>{S.fopen["dec:"+it.number]=t.dataset.dbr;renderDetail()});
+  $$("[data-closewhy]").forEach(t=>t.onclick=()=>closeIssue(it,R,t.dataset.closewhy));
   $("#decChat")?.addEventListener("click",()=>openTerm());
-  $("#decReview")?.addEventListener("click",()=>{cancelAuto();startReview(it,+$("#decReview").dataset.pr)});
+  $$("[data-decrev]").forEach(t=>t.onclick=()=>{cancelAuto();startReview(it,+t.dataset.decrev)});
   $("#reanalyze")?.addEventListener("click",()=>analyze("issue",it.number));
   $$("[data-wf]").forEach(t=>t.onclick=()=>approveWorkflows(+t.dataset.wf));
   $$("[data-rv]").forEach(t=>t.onclick=()=>postReview(+t.dataset.p,t.dataset.rv));
+  $$("[data-rvplain]").forEach(t=>t.onclick=()=>postReview(+t.dataset.rvplain,"request_changes",true));
+  $$("[data-dbrpr]").forEach(t=>t.onclick=()=>{const [n,k]=t.dataset.dbrpr.split(":");S.fopen["decpr:"+n]=k;renderDetail()});
+  $$("[data-decchatpr]").forEach(t=>t.onclick=()=>{S.termFor=+t.dataset.decchatpr;openTerm()});
   $("#resume")?.addEventListener("click",()=>resumeChat("issue",it.number,ts));
   $$("[data-retry]").forEach(t=>t.onclick=()=>{const [k,n]=t.dataset.retry.split(":");if(k==="issue")cancelAuto();analyze(k,+n,(S.lastReq||{})[jk(k,+n)]||null)});
   $$("[data-viewpr]").forEach(t=>t.onclick=()=>{const [n,ts]=t.dataset.viewpr.split("@");viewPastPr(+n,ts)});
@@ -110,6 +133,7 @@ function renderDetail(){
   $$("details[data-k]").forEach(d=>d.addEventListener("toggle",()=>{S.open[d.dataset.k]=d.open}));
   if(showLive)drawLive(kk);
   it.related.forEach(p=>{const k2=jk("pr",p.number);if(S.live[k2]&&(busy("pr",p.number)||S.jobs[k2]?.status==="error"))drawLive(k2)});
+  if(same){box.scrollTop=y0;const d=$("#detail .dpr");if(d)d.scrollTop=y1}
 }
 // One quiet line. Tokens and the session id are in the Usage list.
 // The same line under an analysis and a review: date, how long, what it cost, and which session.
@@ -196,9 +220,10 @@ function analysisHTML(it,R,r,b){
 // Closing an issue: the reason, and the comment posted with it.
 const CLOSE_WHY={not_planned:"not planned",completed:"already fixed",duplicate:"a duplicate"};
 const closeReason=R=>R.close_reason&&R.close_reason!=="none"?R.close_reason:"not_planned";
-function closeText(it,R){
-  if(R.verdict==="close"&&R.reply_draft)return R.reply_draft;
-  const why=closeReason(R)==="duplicate"&&(R.duplicate_of||[]).length?`a duplicate of ${R.duplicate_of.map(n=>"#"+n).join(", ")}`:CLOSE_WHY[closeReason(R)];
+function closeText(it,R,reason){
+  reason=reason||closeReason(R);
+  if(R.verdict==="close"&&R.reply_draft&&reason===closeReason(R))return R.reply_draft;
+  const why=reason==="duplicate"&&(R.duplicate_of||[]).length?`a duplicate of ${R.duplicate_of.map(n=>"#"+n).join(", ")}`:CLOSE_WHY[reason];
   return `Thanks for the report, @${it.author}. I'm closing this as ${why}.${R.verdict==="close"&&R.verdict_reason?" "+R.verdict_reason:""}`;
 }
 /* The open PR this issue's analysis points to, if any. */
@@ -210,24 +235,31 @@ function startReview(it,t){
   if(S.reports["pr"+t]?.report){loadChat("pr",t);renderDetail();$("#detail").scrollTo(0,0)}
   else analyze("pr",t,r.meta?.session_id?it.number:null);
 }
-// Question 7: what Claude suggests, then the three ways forward: review the linked PR, dig deeper with Claude, or close.
+// Question 7 as a small flowchart: what Claude suggests, then three branches (review a PR, dig deeper, close).
+// The suggested branch is open by default; a click opens another one and shows its options.
+const DEC_BR=[["review","pr","Review a PR"],["chat","comment","Dig deeper"],["close","x","Close issue"]];
+const CLOSE_OPT=[["not_planned","Not planned","Invalid, off topic, spam or won't fix"],["duplicate","Duplicate","Already reported in another issue"],["completed","Completed","Already fixed"]];
 function issueDecisionHTML(it,R,r){
   const rec=`<div class="vban ${R.verdict} drec"><span class="bi">${ic(VI[R.verdict]||"flag",16)}</span><div><b>Claude suggests: ${esc(VT[R.verdict]||R.verdict)}</b><p>${mdIn(R.verdict_reason)}</p></div></div>`;
   if(it.state==="CLOSED"||planOf()[it.number])return `<section class="decide" id="decide"><h3>Recommendation</h3>${rec}</section>`;
-  const tgt=reviewTarget(it,R),closing=R.verdict==="close";
-  const reviewed=!!(tgt&&S.reports["pr"+tgt]?.report),working=tgt&&busy("pr",tgt);
+  const tgt=reviewTarget(it,R),closing=R.verdict==="close",prs=it.related.filter(p=>p.state==="OPEN");
+  const sug=closing?"close":tgt?"review":"chat",cur=S.fopen["dec:"+it.number]||sug;
   const chatN=((S.chat["issue"+it.number]||{}).messages||[]).filter(m=>m.role==="user"&&(!m.sid||m.sid===r.meta?.session_id)).length;
-  const prBtn=tgt?`<button class="btn${closing?"":" primary"}" id="decReview" data-pr="${tgt}" title="${reviewed?"See what the review of this PR found":"Claude checks whether this PR really fixes the issue"}" ${working?`disabled title="Claude is already reviewing PR #${tgt}."`:""}>${working?'<span class="spin"></span>'+(S.jobs[jk("pr",tgt)]?.status==="queued"?"Queued":"Reviewing"):ic("pr",14)+(reviewed?`Open the review of PR #${tgt}`:`Review PR #${tgt}`)}</button>`:"";
-  const why=closing?`Claude suggests closing this as ${CLOSE_WHY[closeReason(R)]}. This comment is posted when you confirm.`
-    :`Closing posts a comment. This one only names the reason, so add a sentence on why before you confirm.`;
-  const probe=nextChips("issue",it.number,R,["review_pr","close"]);
+  const sub={review:prs.length?`${prs.length} open`:"No open PR",chat:chatN?`${chatN} question${chatN===1?"":"s"} asked`:"Ask Claude",close:closing?CLOSE_WHY[closeReason(R)]:"Choose a reason"};
+  const node=([k,icn,t])=>`<button class="dnode${k===cur?" on":""}${k===sug?" sug":""}" data-dbr="${k}" aria-expanded="${k===cur}" ${k==="review"&&!prs.length?"disabled":""}>
+    ${k===sug?'<span class="dtag">Suggested</span>':""}<span class="dni">${ic(icn,16)}</span><b>${t}</b><span class="mut">${esc(sub[k])}</span></button>`;
+  let opts="";
+  if(cur==="review")opts=prs.map(p=>{const done=!!S.reports["pr"+p.number]?.report,w=busy("pr",p.number);
+    return `<button class="dch" data-decrev="${p.number}" ${w?"disabled":""}>${w?'<span class="spin"></span>':ic("pr",14)}<span class="dch-t"><b>${w?(S.jobs[jk("pr",p.number)]?.status==="queued"?"Queued":"Reviewing")+` PR #${p.number}`:done?`Open the review of PR #${p.number}`:`Review PR #${p.number}`}</b>${p.title?`<span class="mut">${esc(p.title)}</span>`:""}</span>${p.number===tgt?'<span class="dtag">Suggested</span>':""}</button>`}).join("");
+  else if(cur==="chat"){const ch=nextChips("issue",it.number,R,["review_pr","close"]);
+    opts=`<button class="dch" id="decChat">${ic("comment",14)}<span class="dch-t"><b>Open the chat</b><span class="mut">Ask follow-up questions in this issue's Claude session</span></span></button>${ch?`<div class="dnext"><span class="mut">Or ask Claude to:</span>${ch}</div>`:""}`}
+  else opts=CLOSE_OPT.map(([k,t,d])=>`<button class="dch" data-closewhy="${k}">${ic("x",14)}<span class="dch-t"><b>${t}</b><span class="mut">${d}</span></span>${closing&&k===closeReason(R)?'<span class="dtag">Suggested</span>':""}</button>`).join("")
+    +`<p class="mut dhint">You see and can edit the closing comment before anything is posted.</p>`;
   const reply=R.reply_draft&&!closing?`<details class="dcom"><summary>Draft reply to the reporter</summary><p>${esc(R.reply_draft)}</p><div style="margin-top:8px"><button class="btn sm" id="cpr">${ic("copy",14)}Copy reply</button></div></details>`:"";
   return `<section class="decide" id="decide"><h3>Your decision</h3>${rec}
-    <div class="dacts">${prBtn}<button class="btn" id="decChat" title="Ask follow-up questions in this issue's Claude session">${ic("comment",14)}Dig deeper with Claude${chatN?` (${chatN})`:""}</button>
-      ${abtn(`issue:${it.number}:close`,"Close issue",'id="closeIssue"',closing?"primary":"","Close it on GitHub. You choose the reason and edit the comment first.")}</div>
-    ${probe?`<div class="dnext"><span class="mut">Ask Claude to:</span>${probe}</div>`:""}
+    <div class="dflow"><div class="dtrunk"></div><div class="dbranches">${DEC_BR.map(node).join("")}</div>
+    <div class="dchs" data-for="${cur}">${opts}</div></div>
     ${labelsHTML("issue",it.number,R,it.labels)}${reply}
-    <details class="dcom"><summary>Closing comment that will be posted</summary><p class="mut" style="margin-top:6px">${esc(why)}</p><p>${esc(closeText(it,R))}</p></details>
   </section>`;
 }
 function legacyHTML(it,R,r){

@@ -58,7 +58,9 @@ const OB=(()=>{
     root.className="ob";root.hidden=false;
     root.innerHTML=`<div class="ob-stage"><div class="ob-hero"><div class="ob-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="bg" cx="32" cy="32" r="31"/><circle class="rim" cx="32" cy="32" r="24.5" pathLength="1"/><path class="tick" d="M20.5 33.5l8.2 8.2L44.5 23.5" pathLength="1"/></svg></div>
       <h1 class="ob-name">${esc(CFG.app_name).split(" ").map((w,i)=>`<span style="--i:${i}">${w}</span>`).join("")}</h1></div></div>`;
-    await sleep(30);root.classList.add("go");await sleep(REDUCED?0:700);root.classList.add("done");await sleep(REDUCED?0:800);
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));   // the start state is on screen before anything moves
+    root.classList.add("go");await sleep(REDUCED?0:700);
+    root.classList.add("done");await sleep(REDUCED?0:1000);                        // the name finishes rising (about .9s) before the app fades in
   }
 
   /* ---------- card shell ---------- */

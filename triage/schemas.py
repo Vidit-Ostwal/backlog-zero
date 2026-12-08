@@ -136,3 +136,19 @@ RULES_REVIEW_SCHEMA = {
         "properties": {"rule": _t("The candidate rule, as given"), "target": _TARGET, "verdict": {"enum": ["add", "merge", "skip"]},
                        "final_rule": _t("The wording to store (empty for skip)"), "replaces": _t("Exact text of the maintainer rule it replaces (merge only, else empty)"),
                        "quote": _t("The existing line that overlaps or conflicts, else empty"), "reason": _t("One short sentence for the maintainer")}}}}}
+
+
+INLINE_LIMIT = 10
+INLINE_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["body", "comments"],
+    "properties": {
+        "body": _t("The overall review comment, 2 to 5 lines of markdown"),
+        "comments": {"type": "array", "maxItems": INLINE_LIMIT, "items": {
+            "type": "object", "additionalProperties": False, "required": ["path", "line", "start_line", "code", "body"],
+            "properties": {"path": _t("File path exactly as in the diff header"),
+                           "line": {"type": "integer", "description": "Line number in the new file"},
+                           "start_line": {"type": "integer", "description": "First line of a range in the same hunk, else 0"},
+                           "code": _t("The text of that line, exactly as in the diff, without the number or the +"),
+                           "body": _t("1 to 3 sentences: what is wrong here and what to do instead")}}},
+    },
+}

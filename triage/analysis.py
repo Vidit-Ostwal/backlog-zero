@@ -23,6 +23,36 @@ from .state import log, new_job, sem
 from .store import VERDICT_LABEL, append_chat, key_for, load_report, notify, record_usage, report_path
 
 
+# An issue analysis must not look at pull requests: these refuse fetching or checking out a PR's branch.
+ISSUE_NO_PR = ",Bash(git fetch *pull*),Bash(git checkout *pull*),Bash(git switch *pull*),Bash(git worktree *pull*)"
+
+
+def session_opener(repo, kind, number, ts, wts):
+    """The analysis's own Claude session, as (start, strip, sid). start() returns the open session, reopening it when needed;
+    the worktrees it adds are collected in `wts` until the session owns them."""
+    key = key_for(repo, kind, number)
+    dest, sid, meta = ensure_session_dir(repo, kind, number, ts)
+    name = live.session_name(kind, number, meta, load_report(key, ts))
+    clone = WORK / repo.replace("/", "__")
+
+    def start():
+        """A new session needs the checkout brought up to date and, for a PR, its extra folders."""
+        s = live.get(sid)
+        if s:
+            return s
+        sync_session_checkout(repo, kind, number, ts)
+        extra = []
+        if kind == "pr":
+            for d in session_extra_dirs(repo, number, dest, ts):
+                wts.append(d)
+                extra += ["--add-dir", str(d)]
+        dirs = list(wts)
+        wts.clear()               # they belong to the open session now and are removed when it closes
+        return live.ensure(sid, _claude_cmd(sid, extra), dest, name, repo, kind, number,
+                           on_close=lambda: [drop_worktree(clone, repo, w) for w in dirs])
+    return start, [(str(dest) + "/", "")], sid
+
+
 def chat_run(repo, kind, number, message, ts=None):
     """One chat turn in the analysis's own Claude session, with live progress in a job."""
     key = key_for(repo, kind, number)
@@ -33,28 +63,9 @@ def chat_run(repo, kind, number, message, ts=None):
         job.update(status="running", started=time.time())
         log(job, "step", "Reopening the session", "Reopening the session")
         try:
-            dest, sid, meta = ensure_session_dir(repo, kind, number, ts)
+            start, strip, sid = session_opener(repo, kind, number, ts, wts)
             if live.get(sid):
                 log(job, "step", "Session is open, sending your message", "Thinking")
-            name = live.session_name(kind, number, meta, load_report(key, ts))
-            strip = [(str(dest) + "/", "")]
-            clone = WORK / repo.replace("/", "__")
-
-            def start():
-                """The open session for this chat. A new one needs the checkout brought up to date and, for a PR, its extra folders."""
-                s = live.get(sid)
-                if s:
-                    return s
-                sync_session_checkout(repo, kind, number, ts)
-                extra = []
-                if kind == "pr":
-                    for d in session_extra_dirs(repo, number, dest, ts):
-                        wts.append(d)
-                        extra += ["--add-dir", str(d)]
-                dirs = list(wts)
-                wts.clear()               # they belong to the open session now and are removed when it closes
-                return live.ensure(sid, _claude_cmd(sid, extra), dest, name, repo, kind, number,
-                                   on_close=lambda: [drop_worktree(clone, repo, w) for w in dirs])
 
             append_chat(key, {"role": "user", "text": message, "sid": sid})
             log(job, "step", "Sending your message", "Thinking")
@@ -96,9 +107,7 @@ def current_facts(repo, kind, number, meta, prev_report):
     lines = []
     try:
         if kind == "issue":
-            lines.append(f"- The issue is {item_state(repo, 'issue', number)}")
-            for p in related_for_issue(repo, number):
-                lines.append(f"- PR #{p['number']} is {p['state']} ({p['relation']}), {p['gate']['changed']} counted lines")
+            lines.append(f"- The issue is {item_state(repo, 'issue', number)}")   # no PRs: an issue is judged on its own
         else:
             info = json.loads(run(["gh", "pr", "view", str(number), "-R", repo, "--json", "state,headRefOid"], timeout=60).stdout)
             lines.append(f"- The PR is {info['state']}; its head is {info['headRefOid'][:9]} (you reviewed {str(meta.get('head_sha'))[:9]})")
@@ -318,13 +327,11 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
                                        "title,body,author,labels,comments"], timeout=120).stdout)
                 meta["comments"] = [{"author": (c.get("author") or {}).get("login"), "body": c.get("body", "")[:1500]}
                                     for c in meta.get("comments", [])[:15]]
-                log(job, "step", "Collecting related PRs and similar issues")
+                log(job, "step", "Collecting similar issues")
                 try:
-                    rel_full = related_for_issue(repo, number)
-                except Exception:  # noqa: BLE001
+                    rel_full = related_for_issue(repo, number)   # for the app (the Related PRs tab), never shown to Claude:
+                except Exception:  # noqa: BLE001              # the issue is analyzed on its own, PRs are reviewed separately
                     rel_full = []
-                meta["related_prs"] = [{**{k: p[k] for k in ("number", "title", "state", "author", "relation")},
-                                        "size_gate": gate_text(p["gate"])} for p in rel_full]
                 try:
                     words = " ".join(re.findall(r"[A-Za-z_]{4,}", meta["title"])[:8])
                     sim = json.loads(run(["gh", "issue", "list", "-R", repo, "--state", "all", "--search", words,
@@ -350,7 +357,7 @@ def analyze(repo, kind, number, sid_resume=None, parent=None):
             if sid_resume and not reuse:
                 live.close(sid_resume, "replaced")    # two processes must never share one session
             cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
-                   "--allowedTools", ALLOWED_TOOLS, "--disallowedTools", DISALLOWED_TOOLS,
+                   "--allowedTools", ALLOWED_TOOLS, "--disallowedTools", DISALLOWED_TOOLS + (ISSUE_NO_PR if kind == "issue" else ""),
                    "--max-budget-usd", str(BUDGET)] + extra
             if MODEL:
                 cmd += ["--model", MODEL]
