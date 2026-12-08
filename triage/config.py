@@ -56,7 +56,7 @@ PROJECT_SCOPE = env("TRIAGE_PROJECT_SCOPE",                      # what "on topi
                     "the CrewAI framework: the crewai library, its CLI, tools, docs")
 # Labels Claude may suggest. The UI shows an "Add label" button; a label is never applied without a click.
 # Descriptions are read from the repository's own labels, so they must exist there.
-SUGGEST_LABELS = env_list("TRIAGE_SUGGEST_LABELS", ["crewai-community", "vendor-pitch"])
+SUGGEST_LABELS = env_list("TRIAGE_SUGGEST_LABELS", ["crewai-community"])
 
 # ---------- the size gate: a fix must change fewer lines than this, not counting tests and docs ----------
 GATE_LIMIT = env_int("TRIAGE_MAX_LINES", 100)
